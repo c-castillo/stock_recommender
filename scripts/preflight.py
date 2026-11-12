@@ -15,6 +15,7 @@ orders, the scorecard and the events. It writes
   .whatsapp/reports/TODAY.orders-status.md    the last report's orders against the broker
   .whatsapp/reports/TODAY.scorecard.md
   .whatsapp/reports/TODAY.events.md
+  .whatsapp/reports/TODAY.bench-archive.md    WEEKLY only: the archived bench names, re-read
 
 and prints the summary the analyst's prompt is filled from. Exit code 0: go
 on. 2: stop, the analysis cannot be built (dashboard or MCP server down,
@@ -285,11 +286,16 @@ def main():
             open(OUT("scorecard.md"), "a").write(res.stdout)
         else:
             missing.append(f"volatility ({(res.stderr or res.stdout).strip()[-120:]})")
+    if level == "WEEKLY":
+        # The archived bench (.whatsapp/bench-archive.json): which names are back near an entry.
+        res = run("bench-archive.py", to=OUT("bench-archive.md"))
+        if res.returncode != 0:
+            missing.append(f"bench archive ({(res.stderr or res.stdout).strip()[-120:]})")
     tickers = event_tickers(z["book"])
     res = run("events.py", *tickers, to=OUT("events.md"))
     if res.returncode != 0:
         missing.append(f"events ({(res.stderr or res.stdout).strip()[-120:]})")
-    say("Written: " + ", ".join(k for k in ("orders-status.md", "scorecard.md", "events.md") if os.path.exists(OUT(k))))
+    say("Written: " + ", ".join(k for k in ("orders-status.md", "scorecard.md", "events.md", "bench-archive.md") if os.path.exists(OUT(k))))
     if missing:
         say("Missing: " + "; ".join(missing))
 

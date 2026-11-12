@@ -78,7 +78,9 @@ the foreground with a 10-minute timeout. In order it does:
    scorecard (`TODAY.scorecard.md`, with the rule review on a WEEKLY run) and
    the earnings and headlines (`TODAY.events.md`) for the held longs, the ADDs
    not held, every ticker with an open order and every name the last report
-   wanted to buy.
+   wanted to buy. On a WEEKLY run also `TODAY.bench-archive.md`: the archived
+   bench names (`.whatsapp/bench-archive.json`, deactivated from the ADD ledger
+   because they were far from an entry) re-read with the chart reads.
 
 It writes `TODAY.run.json` and ends with the lines for the analyst's prompt:
 TODAY, DEPTH, PREV, `fullDetailDays`, the session and what the prices are.
@@ -211,7 +213,12 @@ TODAY, DEPTH, PREV and `N` (`fullDetailDays`).
 > The previous report is PREV. Read these three before you write <or: which
 > one is missing>: `.whatsapp/reports/TODAY.orders-status.md` (what became of
 > PREV's orders, from the broker), `.whatsapp/reports/TODAY.scorecard.md` and
-> `.whatsapp/reports/TODAY.events.md`.
+> `.whatsapp/reports/TODAY.events.md`. On a WEEKLY run also read
+> `.whatsapp/reports/TODAY.bench-archive.md`: a name it flags as PASSES OWN TREND
+> or DIP-BUY BASE (a rising 200-day, the close back above it) is a candidate to
+> bring back to the bench with `record_main_analyst_add`, and the report's
+> 💡 section says so in one line with its trigger; archived names that still fail stay
+> archived and are not mentioned.
 > 1. Call `corpus_status`; if the newest message is over a day old, stop and say
 >    so. If it shows undigested media, digest it per your step 0.
 > 2. Call `analysis_bundle` with `fullDetailDays: N`.
