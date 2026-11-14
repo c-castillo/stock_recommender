@@ -219,6 +219,20 @@ export interface Valuation {
    *  balance sheet, over 5 is the heavily indebted company. Null when EBITDA is
    *  not positive or the filing has no D&A line. */
   netDebtToEbitda: number | null;
+  /** Twelve months' purchases of property, plant and equipment (positive = cash out). */
+  capex: number | null;
+  /** Operating cash flow less that capex, filing currency, twelve months. Null without a capex line. */
+  fcf: number | null;
+  /** Dividends paid in cash, twelve months (positive = cash out). */
+  dividendsPaid: number | null;
+  /** Free cash flow over dividends paid: 1 or more means the cash pays the dividend. */
+  fcfCover: number | null;
+  /** Dividends paid over net profit to owners, cash basis. */
+  cashPayout: number | null;
+  /** Business result over finance costs, twelve months. Under 3 is thin. */
+  interestCover: number | null;
+  /** Current assets over current liabilities. */
+  currentRatio: number | null;
   /** CLP per unit of the filing's currency used (1 for CLP). */
   fx: number;
 }
@@ -244,6 +258,10 @@ export function valuation(cur: CmfStatements, ttm: Flow | null, price: number, u
     : null;
   const da = ttm?.DepreciationAndAmortisationExpense;
   const ebitda = biz != null && da != null ? biz + da : null;
+  const cfo = ttm?.CashFlowsFromUsedInOperatingActivities ?? null;
+  const capex = ttm?.PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities ?? null;
+  const fcf = cfo != null && capex != null ? cfo - capex : null;
+  const divs = ttm?.DividendsPaidClassifiedAsFinancingActivities ?? null;
   return {
     shares,
     epsTtm: eps,
@@ -255,6 +273,11 @@ export function valuation(cur: CmfStatements, ttm: Flow | null, price: number, u
     netDebtToEquity: debt != null && equity ? debt / equity : null,
     ebitda,
     netDebtToEbitda: debt != null && ebitda != null && ebitda > 0 ? debt / ebitda : null,
+    capex, fcf, dividendsPaid: divs,
+    fcfCover: fcf != null && divs ? fcf / divs : null,
+    cashPayout: divs != null && ni ? divs / ni : null,
+    interestCover: biz != null && ttm?.FinanceCosts ? biz / ttm.FinanceCosts : null,
+    currentRatio: st.CurrentAssets != null && st.CurrentLiabilities ? st.CurrentAssets / st.CurrentLiabilities : null,
     fx,
   };
 }
@@ -309,6 +332,12 @@ export function qualityFlags(ttm: ProfitSources | null, ytd: ProfitSources, ytdP
     if (v.netDebtToEbitda > 5) out.push(`net financial debt is ${n2(v.netDebtToEbitda)}× EBITDA: over 5, the heavily indebted tier`);
     else if (v.netDebtToEbitda > 3) out.push(`net financial debt is ${n2(v.netDebtToEbitda)}× EBITDA: above the 1-3 comfortable range`);
   } else if (v && v.ebitda != null && v.ebitda <= 0) out.push("EBITDA is not positive over 12 months: net debt / EBITDA has no meaning, and the debt is a risk by itself");
+  // Dividend-trap checks: is the dividend paid from cash the business keeps, with a balance sheet that can carry it?
+  if (v?.fcf != null && v.fcf < 0) out.push(`free cash flow is negative over 12 months (operating cash flow less capex): the dividend is not paid from cash`);
+  else if (v?.fcfCover != null && v.fcfCover < 1) out.push(`free cash flow covers only ${n2(v.fcfCover)}× the dividends paid over 12 months: paid partly from debt or reserves`);
+  if (v?.cashPayout != null && v.cashPayout > 1) out.push(`dividends paid are ${pct(v.cashPayout, 0)} of net profit over 12 months`);
+  if (v?.interestCover != null && v.interestCover < 3) out.push(`the business covers its finance costs only ${n2(v.interestCover)}×: thin`);
+  if (v?.currentRatio != null && v.currentRatio < 1) out.push(`current ratio ${n2(v.currentRatio)}: short-term liabilities exceed short-term assets`);
   if (ttm?.netToOwners != null && ttm.netToOwners < 0) out.push("a loss over 12 months: no P/E");
   return out;
 }
@@ -359,6 +388,7 @@ export function renderFinancials(
       `Valuation at CLP ${n2(price)}, 12 months${cur.currency !== "CLP" ? ` (${cur.currency} at ${n2(v.fx)} CLP)` : ""}: ` +
         `EPS CLP ${n2(v.epsTtm)} · **P/E ${n2(v.pe)}** · **P/B ${n2(v.pb)}** · **ROE ${pct(v.roe)}** (on the business alone, after 27% tax: ${pct(v.roeBusiness)}) · ` +
         `cash conversion ${n2(v.cashConversion)}× · net financial debt / equity ${n2(v.netDebtToEquity)} · **net financial debt / EBITDA ${v.netDebtToEbitda != null ? n2(v.netDebtToEbitda) + "×" : "—"}** (EBITDA = business result + D&A, 12 months: ${mm(v.ebitda)}).` +
+        ` **Dividend-trap checks:** free cash flow ${mm(v.fcf)} (operating ${mm(ttmFlow?.CashFlowsFromUsedInOperatingActivities)} − PP&E capex ${mm(v.capex)}; other investing is not netted) · dividends paid ${mm(v.dividendsPaid)} · FCF cover ${v.fcfCover != null ? n2(v.fcfCover) + "×" : "—"} · cash payout ${pct(v.cashPayout, 0)} · interest cover ${v.interestCover != null ? n2(v.interestCover) + "×" : "—"} · current ratio ${n2(v.currentRatio)}.` +
         (tv ? ` TradingView: P/E ${n2(tv.pe)}, P/B ${n2(tv.pb)}, ROE ${pct(tv.roe)}.` : "")
     );
   }
