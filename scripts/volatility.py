@@ -21,7 +21,7 @@ import json
 import os
 import sys
 
-from marketdata import HEDGES, ROOT, api, load
+from marketdata import HEDGES, ROOT, Closes, api, load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("chart_read", os.path.join(HERE, "chart-read.py"))
@@ -60,6 +60,16 @@ def stop_fills(orders):
     return out
 
 
+def restated(fills, factor):
+    """The fills' prices and stop levels in today's shares: Yahoo's bars are
+    split-adjusted and the broker's orders are not. `factor` is Closes.factor."""
+    out = []
+    for t, placed, fill, level in fills:
+        f = factor(t, placed)
+        out.append((t, placed, fill and fill / f, level and level / f))
+    return out
+
+
 def fill_session(d, placed, level):
     """Index of the first bar on or after `placed` whose low reached `level`."""
     start = dt.date.fromisoformat(placed)
@@ -74,7 +84,9 @@ def main():
         if o["side"] == "sell" and o["type"] in ("stop", "trailing_stop") and o.get("stopPrice"):
             resting.setdefault(o["ticker"], []).append((o["qty"], o["stopPrice"]))
     since = (dt.date.today() - dt.timedelta(days=60)).isoformat()
-    fills = [f for f in stop_fills(orders) if f[1] >= since]
+    closes = Closes()
+    fills = restated([f for f in stop_fills(orders) if f[1] >= since], closes.factor)
+    closes.save()
     held = [p for p in book.get("positions", []) if p["shares"] > 0 and p["ticker"] not in HEDGES]
     bars = {}
     for t in sorted({p["ticker"] for p in held} | {f[0] for f in fills}):

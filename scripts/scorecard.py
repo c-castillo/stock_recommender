@@ -20,6 +20,9 @@ written on the same closes (a re-run, or a run after midnight) are one report:
 the newer one. Whether an order was taken, and at what price, comes from the
 broker's fills when a sync has stored them.
 
+The broker's fills and the reports' share counts are not split-adjusted and
+Yahoo's closes are, so both are restated in today's shares before comparing.
+
 `--review` adds the rule review: what the stops, sales, buys and hedges that
 actually filled in the last 90 days made or lost, in dollars. It is the
 evidence a change to the playbook has to stand on.
@@ -31,10 +34,10 @@ import os
 import re
 import sys
 
-from marketdata import CASH_APR, COMMISSION_PC, HEDGES, REPORTS, Closes, api, close_on, last, load as read_json
+from marketdata import CASH_APR, COMMISSION_PC, HEDGES, REPORTS, Closes, api, close_on, last, load as read_json, trade_day
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
-DAYS = int(ARGS[0]) if ARGS else 45
+DAYS = int(ARGS[0]) if ARGS and ARGS[0].isdigit() else 45
 REVIEW = "--review" in sys.argv
 REVIEW_DAYS = 90
 ORDER = re.compile(r"^(BUY|SELL)\s+([\d,.]+)\s*sh")
@@ -77,6 +80,19 @@ def broker_fills():
     return sorted((o for o in seen.values() if o["filledQty"] > 0), key=lambda o: o["createdAt"])
 
 
+def adjusted(fills, closes, wanted=lambda o: True):
+    """The fills in today's shares: a 1:4 reverse split turns 90 sh at $13.99
+    into 22.5 sh at $55.96. The dollar amount does not change."""
+    out = []
+    for o in fills:
+        f = closes.factor(o["ticker"], trade_day(o.get("filledAt") or o["createdAt"])) if wanted(o) else 1
+        if f != 1:
+            px = o.get("filledAvgPrice")
+            o = {**o, "filledQty": o["filledQty"] * f, "filledAvgPrice": px / f if px else px, "split": f}
+        out.append(o)
+    return out
+
+
 def taken(fills, ticker, side, date, days=6):
     """(shares, average price) the broker filled for a call in the days after it."""
     until = (dt.date.fromisoformat(date) + dt.timedelta(days=days)).isoformat()
@@ -101,6 +117,12 @@ def main():
     dates = sorted(reports)
     closes = Closes()
     spy, smh = closes.of("SPY"), closes.of("SMH")
+
+    # Only the fills this run reads are restated: asking Yahoo about every
+    # ticker ever traded would get it to refuse the rest.
+    named = {r["ticker"] for recs in reports.values() for r in recs}
+    since = (dt.date.today() - dt.timedelta(days=max(DAYS, REVIEW_DAYS))).isoformat()
+    fills = adjusted(fills, closes, lambda o: o["createdAt"][:10] >= since and (REVIEW or o["ticker"] in named))
 
     first, seen, latest, orders = {}, {}, {}, []
     for date in dates:
@@ -164,18 +186,22 @@ def main():
         base, now = close_on(bars, date), last(bars)
         if not base or not now:
             continue
+        factor = closes.factor(t, date)
+        asked = n * factor  # the report's share count in today's shares
         got, fill = taken(fills, t, side, date)
         later = [d for d in sorted(books) if d > date]
         if got:
-            followed = f"{'bought' if side == 'BUY' else 'sold'} {got:g} of {n:g} at ${fill:,.2f}"
+            followed = f"{'bought' if side == 'BUY' else 'sold'} {got:g} of {asked:g} at ${fill:,.2f}"
         elif fills and fills[0]["createdAt"][:10] <= date:
             followed = "not taken"
         elif date in books and later:
-            delta = books[later[0]].get(t, 0) - books[date].get(t, 0)
+            delta = books[later[0]].get(t, 0) * closes.factor(t, later[0]) - books[date].get(t, 0) * factor
             got = max(delta if side == "BUY" else -delta, 0)
-            followed = f"{'bought' if side == 'BUY' else 'sold'} {got:g} of {n:g}" if got > 0 else "not taken"
+            followed = f"{'bought' if side == 'BUY' else 'sold'} {got:g} of {asked:g}" if got > 0 else "not taken"
         else:
             followed = "no later snapshot"
+        if factor != 1 and got:
+            followed += " (split-adjusted)"
         r = pct(fill or base, now)
         right = (r > 0) == (side == "BUY") if abs(r) >= 0.5 else None
         repeats = sum(1 for o in orders if o[1] == t and o[2] == side)
@@ -184,7 +210,7 @@ def main():
         net = r - 200 * COMMISSION_PC if side == "BUY" else -r - 100 * COMMISSION_PC
         # The shares the call asked for and the broker never traded: what that
         # has cost (a sale skipped before a fall, a buy skipped before a rise).
-        left = max(n - got, 0) if followed != "no later snapshot" else 0
+        left = max(asked - got, 0) if followed != "no later snapshot" else 0
         miss = left * base * pct(base, now) / 100 * (1 if side == "BUY" else -1)
         skipped += miss
         print(f"{date}|{side} {n:g} {t}{f' (×{repeats} reports)' if repeats > 1 else ''}|{conf}|{followed}|"
@@ -242,6 +268,7 @@ def main():
 
     if REVIEW:
         review(fills, closes, smh)
+    closes.save()
 
     if closes.failed:
         print(f"\nNot priced: {', '.join(sorted(set(closes.failed)))}"
@@ -294,7 +321,7 @@ def review(fills, closes, smh):
     for name, rows in groups.items():
         for o, result, move, bench in rows:
             print(f"{o['createdAt'][:10]}|{o['side'].upper()} {o['filledQty']:g} {o['ticker']} at ${o['filledAvgPrice']:,.2f}"
-                  f"{' (stop)' if 'stop' in o['type'] else ''}|${last(closes.of(o['ticker'])):,.2f}|{100 * move:+.1f}%|"
+                  f"{' (stop)' if 'stop' in o['type'] else ''}{' (split-adjusted)' if 'split' in o else ''}|${last(closes.of(o['ticker'])):,.2f}|{100 * move:+.1f}%|"
                   f"{100 * bench:+.1f}%|{result:+,.0f} $")
     paid = sum(o["filledQty"] * o["filledAvgPrice"] for o in window) * COMMISSION_PC
     print(f"\nCommissions paid on these fills: ${paid:,.2f}.")

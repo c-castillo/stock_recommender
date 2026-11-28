@@ -18,16 +18,17 @@
  * fill days later, and such dates are flagged `approx`.
  *
  * Splits. The order history is not split-adjusted, and a lot bought before a
- * split would be sold in shares of another size. A move of more than 4x
- * between two fills of a ticker less than ten days apart is read as a split
- * (KORU 20:1 in July 2026, ETHU 1:20 in April 2025), and the open lots are
- * restated in the new shares.
+ * split would be sold in shares of another size, so the open lots are restated
+ * in the new shares on the split's date (lib/market/splits.ts). For a ticker
+ * with no split data, a move of more than 4x between two fills less than ten
+ * days apart is read as a split.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import type { BrokerOrder } from "@/lib/zesty/orders";
 import { COMMISSION_PC } from "@/lib/market/costs";
+import type { SplitTable } from "@/lib/market/splits";
 
 export type Origin = "agent" | "user";
 
@@ -157,7 +158,33 @@ export function inferSplit(prev: { price: number; date: string }, price: number,
   return x > 1 ? ratio : 1 / ratio;
 }
 
+const NY_CLOCK = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23",
+});
+
+/** The session an order sent at `iso` could first fill in: one sent after the
+ *  New York close belongs to the next day. Keep in step with
+ *  scripts/marketdata.py (trade_day). */
+export function tradeDay(iso: string): string {
+  const part = Object.fromEntries(NY_CLOCK.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
+  const at = Date.parse(`${part.year}-${part.month}-${part.day}T00:00:00Z`);
+  return new Date(at + (Number(part.hour) >= 16 ? DAY : 0)).toISOString().slice(0, 10);
+}
+
+/** Restate a lot's shares and entry price after a split. */
+function applySplit(lot: Lot, ratio: number, date: string): void {
+  const t = lot.trade;
+  const label = ratio >= 1 ? `${+ratio.toFixed(4)}:1` : `1:${+(1 / ratio).toFixed(4)}`;
+  lot.left *= ratio;
+  t.qty *= ratio;
+  t.soldQty *= ratio;
+  t.entryPrice /= ratio;
+  t.splits.push(`${label} ${date}`);
+}
+
 interface Lot {
+  /** The day the lot's shares are stated in: later splits still apply. */
+  asOf: string;
   trade: JournalTrade;
   left: number;
   proceeds: number;
@@ -169,7 +196,8 @@ export function buildJournal(
   asks: ReportAsk[],
   overrides: Record<string, Origin> = {},
   prices: Record<string, number> = {},
-  today = new Date().toISOString()
+  today = new Date().toISOString(),
+  splits: SplitTable = {}
 ): { trades: JournalTrade[]; summary: JournalSummary; unmatchedSells: number } {
   const fills = orders
     .filter((o) => o.filledQty > 0 && o.filledAvgPrice != null)
@@ -180,29 +208,31 @@ export function buildJournal(
   const all: Lot[] = [];
   const lastFill = new Map<string, { price: number; date: string }>();
   let unmatchedSells = 0;
+  const restate = (ticker: string, day: string) => {
+    for (const lot of lots.get(ticker) ?? []) {
+      if (lot.left <= 1e-9) continue;
+      for (const s of splits[ticker] ?? []) if (s.date > lot.asOf && s.date <= day) applySplit(lot, s.ratio, s.date);
+      if (day > lot.asOf) lot.asOf = day;
+    }
+  };
 
   for (const o of fills) {
     if (seen.has(o.id)) continue;
     seen.add(o.id);
     const price = o.filledAvgPrice!;
     const origin = overrides[o.id] ?? originOf(o, asks);
-    const prev = lastFill.get(o.ticker);
-    const split = prev ? inferSplit(prev, price, dateOf(o.createdAt)) : null;
-    lastFill.set(o.ticker, { price, date: dateOf(o.createdAt) });
-    if (split) {
-      const label = split >= 1 ? `${split}:1` : `1:${Math.round(1 / split)}`;
-      for (const lot of lots.get(o.ticker) ?? []) {
-        if (lot.left <= 1e-9) continue;
-        const t = lot.trade;
-        lot.left *= split;
-        t.qty *= split;
-        t.soldQty *= split;
-        t.entryPrice /= split;
-        t.splits.push(`${label} ${dateOf(o.createdAt)}`);
-      }
+    const day = tradeDay(o.createdAt);
+    if (splits[o.ticker]) restate(o.ticker, day);
+    else {
+      const prev = lastFill.get(o.ticker);
+      const split = prev ? inferSplit(prev, price, dateOf(o.createdAt)) : null;
+      if (split)
+        for (const lot of lots.get(o.ticker) ?? []) if (lot.left > 1e-9) applySplit(lot, split, dateOf(o.createdAt));
     }
+    lastFill.set(o.ticker, { price, date: dateOf(o.createdAt) });
     if (o.side === "buy") {
       const lot: Lot = {
+        asOf: day,
         left: o.filledQty,
         proceeds: 0,
         exitOrigins: new Set(),
@@ -238,6 +268,9 @@ export function buildJournal(
     // Shares sold that no recorded buy covers (bought before the history starts).
     if (qty > 1e-6) unmatchedSells++;
   }
+
+  // A split since the last fill restates what is still open.
+  for (const ticker of lots.keys()) restate(ticker, today.slice(0, 10));
 
   const trades = all.map(({ trade: t, left, proceeds, exitOrigins }) => {
     const sold = t.soldQty;

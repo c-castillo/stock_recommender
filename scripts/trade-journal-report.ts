@@ -14,6 +14,7 @@ import puppeteer from "puppeteer";
 import { getBrokerOrders, getTradeOrigins, listPortfolio } from "@/lib/whatsapp/db";
 import { buildJournal, loadReportAsks, type JournalTrade } from "@/lib/market/trade-journal";
 import { legFillOrders } from "@/lib/zesty/legs";
+import { loadSplits } from "@/lib/market/splits";
 
 const usd = (n: number) =>
   `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -115,12 +116,15 @@ function tradeRows(trades: JournalTrade[]): Table {
   };
 }
 
-function build(): { title: string; blocks: Block[] } {
+async function build(): Promise<{ title: string; blocks: Block[] }> {
   const orders = getBrokerOrders();
   const prices: Record<string, number> = {};
-  for (const p of listPortfolio()) if (p.current_price != null) prices[p.ticker] = p.current_price;
+  const book = listPortfolio();
+  for (const p of book) if (p.current_price != null) prices[p.ticker] = p.current_price;
   const closed = orders?.closed ?? [];
-  const { trades, unmatchedSells } = buildJournal([...closed, ...legFillOrders(closed)], loadReportAsks(), getTradeOrigins(), prices);
+  const fills = [...closed, ...legFillOrders(closed)];
+  const splits = await loadSplits(fills.filter((o) => o.filledQty > 0), book.map((p) => p.ticker));
+  const { trades, unmatchedSells } = buildJournal(fills, loadReportAsks(), getTradeOrigins(), prices, undefined, splits);
   const today = new Date().toLocaleDateString("en-CA");
   const first = trades.at(-1)?.entryDate ?? today;
   const agent = trades.filter((t) => t.origin === "agent");
@@ -235,7 +239,7 @@ function build(): { title: string; blocks: Block[] } {
     "Un trade es una orden de compra ejecutada. Las ventas consumen las compras más antiguas primero (FIFO), así que una venta parcial deja el trade como Parcial.",
     "Agente: la orden coincide con una compra, venta o stop que pidió un reporte diario (mismo ticker y lado, creada entre el día anterior y 3 días después del reporte). Todo lo demás es Usuario. * = origen corregido a mano en /bitacora.",
     "≈: Zesty no da la hora de ejecución; la fecha es la de creación de la orden, y un stop o una orden GTC pudo ejecutarse después.",
-    "Splits: el historial de Zesty no está ajustado. Un salto de precio de más de 4x en menos de 10 días se lee como split, y las cantidades y precios del trade se expresan en acciones posteriores al split.",
+    "Splits: el historial de Zesty no está ajustado. Las fechas y razones de cada split vienen de Yahoo, y las cantidades y precios de los lotes abiertos se expresan en acciones posteriores al split. Sin datos de Yahoo para un ticker, un salto de precio de más de 4x en menos de 10 días se lee como split.",
     unmatchedSells
       ? `${unmatchedSells} ventas no tienen una compra registrada que las cubra (acciones anteriores al historial) y no entran en el P&L.`
       : "",
@@ -286,7 +290,7 @@ function toHtml(title: string, blocks: Block[]): string {
 }
 
 async function main() {
-  const { title, blocks } = build();
+  const { title, blocks } = await build();
   const dir = path.join(process.cwd(), ".whatsapp", "reports");
   const base = path.join(dir, `bitacora-${new Date().toLocaleDateString("en-CA")}`);
   fs.writeFileSync(`${base}.md`, toMarkdown(title, blocks));

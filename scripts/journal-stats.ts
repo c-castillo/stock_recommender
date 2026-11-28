@@ -13,6 +13,7 @@
 import { getBrokerOrders, getTradeOrigins, listPortfolio } from "@/lib/whatsapp/db";
 import { buildJournal, loadReportAsks, type JournalTrade } from "@/lib/market/trade-journal";
 import { legFillOrders } from "@/lib/zesty/legs";
+import { loadSplits } from "@/lib/market/splits";
 
 /** LOSS DISCIPLINE in the playbook: the most a position may lose from its cost. */
 const MAX_LOSS_PC = 10;
@@ -56,13 +57,15 @@ function row(name: string, ts: JournalTrade[]): string {
   ].join("|");
 }
 
-function main() {
+async function main() {
   const orders = getBrokerOrders();
   const book = listPortfolio();
   const prices: Record<string, number> = {};
   for (const p of book) if (p.current_price != null) prices[p.ticker] = p.current_price;
   const closedOrders = orders?.closed ?? [];
-  const { trades } = buildJournal([...closedOrders, ...legFillOrders(closedOrders)], loadReportAsks(), getTradeOrigins(), prices);
+  const fills = [...closedOrders, ...legFillOrders(closedOrders)];
+  const splits = await loadSplits(fills.filter((o) => o.filledQty > 0), book.map((p) => p.ticker));
+  const { trades } = buildJournal(fills, loadReportAsks(), getTradeOrigins(), prices, undefined, splits);
   const today = new Date().toLocaleDateString("en-CA");
   const since90 = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
   const closed = trades.filter((t) => t.status === "closed");

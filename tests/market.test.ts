@@ -208,6 +208,37 @@ test("journal: a split restates the open lots in the new shares", () => {
   assert.deepEqual(first.splits, ["20:1 2026-07-15"]);
 });
 
+test("journal: known split data restates the open lots, however small the ratio", () => {
+  const splits = { QID: [{ date: "2026-11-19", ratio: 0.25 }] };
+  const buys = [
+    fill("b1", "QID", "buy", 26, 14.86, "2026-11-12T14:32:20Z"),
+    // Sent after the close on the eve of the split: it fills in new shares.
+    fill("b2", "QID", "buy", 4, 60, "2026-11-18T22:00:00Z"),
+  ];
+  // With no fill after the split, today's date applies it.
+  const open = buildJournal(buys, [], {}, {}, "2026-11-27T00:00:00Z", splits).trades;
+  assert.deepEqual(open.map((t) => t.qty), [4, 6.5]);
+  assert.equal(open[1].entryPrice, 59.44);
+  assert.deepEqual(open[1].splits, ["1:4 2026-11-19"]);
+  // The sale after it closes the restated shares, and the split applies once.
+  const { trades, unmatchedSells } = buildJournal(
+    [...buys, fill("s", "QID", "sell", 10.5, 70, "2026-11-30T15:00:00Z")], [], {}, {}, "2026-12-01T00:00:00Z", splits);
+  assert.ok(trades.every((t) => t.status === "closed"));
+  assert.equal(unmatchedSells, 0);
+  // A ticker known not to have split is not read as split by a large move.
+  const moved = buildJournal(
+    [fill("b", "AAA", "buy", 1, 100, "2026-10-01T14:00:00Z"), fill("c", "AAA", "buy", 1, 20, "2026-10-05T14:00:00Z")],
+    [], {}, {}, "2026-10-06T00:00:00Z", { AAA: [] }).trades;
+  assert.deepEqual(moved.map((t) => t.splits), [[], []]);
+});
+
+test("splits: a spin-off adjustment is not a share split", () => {
+  for (const r of [20, 8, 0.25, 0.05, 1.5, 1 / 1.5]) assert.ok(isShareSplit(r), String(r));
+  assert.equal(isShareSplit(6.665), false);
+  assert.equal(isShareSplit(1.281), false);
+});
+
+import { isShareSplit } from "../lib/market/splits";
 import { legFillOrders } from "../lib/zesty/legs";
 
 test("journal: a filled oto stop leg closes the trade its parent opened", () => {

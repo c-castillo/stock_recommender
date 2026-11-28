@@ -39,7 +39,9 @@ def get(url, timeout=20, accept="application/json", agent=UA):
 
 
 class Closes:
-    """Daily closes per ticker as {iso date: close}, oldest first."""
+    """Daily closes per ticker as {iso date: close}, oldest first. Yahoo's
+    closes are split-adjusted; `factor` brings a broker's old fill into the
+    same shares."""
 
     def __init__(self, rng="6mo"):
         self.rng = rng
@@ -53,6 +55,8 @@ class Closes:
             self.data = json.load(open(self.path))
         except (OSError, ValueError):
             self.data = {}
+        self.splits_path = os.path.join(CACHE, f"splits-{now.date()}-{tag}-{rng}.json")
+        self.splits = load(self.splits_path, {})
         self.failed = []
         self.limited = 0
         self.blocked = False
@@ -60,11 +64,26 @@ class Closes:
     def of(self, ticker):
         if ticker in self.data:
             return self.data[ticker]
+        return self._fetch(ticker)
+
+    def factor(self, ticker, day):
+        """Shares held today for one share held on `day`: the product of the
+        splits that took effect after it. Quantities multiply by it, prices
+        divide. A split older than the range is not seen."""
+        if ticker not in self.splits:
+            self._fetch(ticker)
+        out = 1.0
+        for date, ratio in self.splits.get(ticker, {}).items():
+            if date > day:
+                out *= ratio
+        return out
+
+    def _fetch(self, ticker):
         if self.blocked:
             self.failed.append(ticker)
             return {}
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range={self.rng}&interval=1d"
-        bars, limited = {}, False
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range={self.rng}&interval=1d&events=split"
+        bars, splits, limited = {}, {}, False
         for attempt in range(2):
             try:
                 r = json.loads(get(url, agent="Mozilla/5.0"))["chart"]["result"][0]
@@ -80,6 +99,10 @@ class Closes:
                 if m.get("regularMarketTime") and m.get("regularMarketPrice") is not None:
                     day = dt.datetime.fromtimestamp(m["regularMarketTime"], zoneinfo.ZoneInfo("America/New_York"))
                     bars.setdefault(day.date().isoformat(), m["regularMarketPrice"])
+                splits = {
+                    dt.datetime.fromtimestamp(s["date"], dt.timezone.utc).date().isoformat(): s["numerator"] / s["denominator"]
+                    for s in (r.get("events") or {}).get("splits", {}).values()
+                }
                 limited = False
                 break
             except Exception as e:  # a 429 clears after a pause; anything else will not
@@ -90,6 +113,7 @@ class Closes:
         time.sleep(0.25)
         if bars:
             self.data[ticker] = bars
+            self.splits[ticker] = splits
             self.limited = 0
             if len(self.data) % 15 == 0:  # an interrupted run keeps what it fetched
                 self.save()
@@ -103,6 +127,7 @@ class Closes:
 
     def save(self):
         json.dump(self.data, open(self.path, "w"))
+        json.dump(self.splits, open(self.splits_path, "w"))
 
 
 def close_on(bars, date):
@@ -128,6 +153,14 @@ def api(path, body=None, method=None, timeout=60):
 
 def ny_now():
     return dt.datetime.now(zoneinfo.ZoneInfo("America/New_York"))
+
+
+def trade_day(stamp):
+    """The session an order sent at `stamp` (UTC) could first fill in: one sent
+    after the New York close belongs to the next day. Keep in step with
+    lib/market/trade-journal.ts (tradeDay)."""
+    at = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(zoneinfo.ZoneInfo("America/New_York"))
+    return (at.date() + dt.timedelta(days=int(at.hour >= 16))).isoformat()
 
 
 def phase(now=None):

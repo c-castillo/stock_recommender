@@ -1,6 +1,7 @@
 import { getBrokerOrders, getTradeOrigins, listPortfolio, setTradeOrigin } from "@/lib/whatsapp/db";
 import { buildJournal, loadReportAsks } from "@/lib/market/trade-journal";
 import { legFillOrders } from "@/lib/zesty/legs";
+import { loadSplits } from "@/lib/market/splits";
 
 export const dynamic = "force-dynamic";
 
@@ -8,10 +9,13 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const orders = getBrokerOrders();
   const prices: Record<string, number> = {};
-  for (const p of listPortfolio()) if (p.current_price != null) prices[p.ticker] = p.current_price;
+  const book = listPortfolio();
+  for (const p of book) if (p.current_price != null) prices[p.ticker] = p.current_price;
   const closed = orders?.closed ?? [];
   // A filled oto stop closes its trade but is listed only as the parent's leg.
-  const journal = buildJournal([...closed, ...legFillOrders(closed)], loadReportAsks(), getTradeOrigins(), prices);
+  const fills = [...closed, ...legFillOrders(closed)];
+  const splits = await loadSplits(fills.filter((o) => o.filledQty > 0), book.map((p) => p.ticker));
+  const journal = buildJournal(fills, loadReportAsks(), getTradeOrigins(), prices, undefined, splits);
   return Response.json({ ...journal, syncedAt: orders?.at ?? null });
 }
 

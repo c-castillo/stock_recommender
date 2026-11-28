@@ -27,6 +27,8 @@ def load(name):
 
 
 publish = load("publish-check")
+scorecard = load("scorecard")
+volatility = load("volatility")
 stop_check = load("stop-check")
 NY = zoneinfo.ZoneInfo("America/New_York")
 
@@ -65,6 +67,34 @@ class Clock(unittest.TestCase):
         bars = {"2026-10-08": 1.0, "2026-10-09": 2.0, "2026-10-12": 3.0}
         self.assertEqual(marketdata.close_on(bars, "2026-10-11"), 2.0)
         self.assertIsNone(marketdata.close_on(bars, "2026-10-01"))
+
+
+class Splits(unittest.TestCase):
+    def closes(self):
+        c = marketdata.Closes()
+        c.splits = {"QID": {"2026-11-19": 0.25}, "SNDK": {"2026-11-20": 8.0}}
+        return c
+
+    def test_factor_counts_only_later_splits(self):
+        c = self.closes()
+        self.assertEqual(c.factor("QID", "2026-11-18"), 0.25)
+        self.assertEqual(c.factor("QID", "2026-11-19"), 1)
+        self.assertEqual(c.factor("SNDK", "2026-10-15"), 8)
+
+    def test_old_fills_are_restated_in_todays_shares(self):
+        old = broker(ticker="QID", filledQty=90, filledAvgPrice=14.0, createdAt="2026-10-15T02:04:12Z")
+        new = broker(ticker="QID", filledQty=6, filledAvgPrice=73.6, createdAt="2026-11-25T15:27:11Z")
+        # Sent after the close on the eve of the split: it fills in new shares.
+        eve = broker(ticker="QID", filledQty=4, filledAvgPrice=60.0, createdAt="2026-11-18T22:00:00Z")
+        a, b, e = scorecard.adjusted([old, new, eve], self.closes())
+        self.assertEqual((a["filledQty"], a["filledAvgPrice"]), (22.5, 56.0))
+        self.assertEqual(b, new)
+        self.assertEqual(e, eve)
+
+    def test_a_stop_filled_before_a_split_is_compared_in_todays_shares(self):
+        fills = [("QID", "2026-11-05", 15.0, 14.0), ("QID", "2026-11-25", 60.0, None)]
+        self.assertEqual(volatility.restated(fills, self.closes().factor),
+                         [("QID", "2026-11-05", 60.0, 56.0), ("QID", "2026-11-25", 60.0, None)])
 
 
 class Depth(unittest.TestCase):
