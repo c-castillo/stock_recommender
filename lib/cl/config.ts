@@ -388,6 +388,24 @@ export const IPSA_MEMBERS = [
   "SONDA", "SQM-B", "VAPORES",
 ];
 
+/** The rest of the IGPA the bench screens beyond the IPSA: Chilean common
+ *  stocks outside the IPSA (TradingView's Chile scanner, 2026-11-14), kept by
+ *  hand like the IPSA list. They are not in the breadth count or the RRG; the
+ *  bundle drops any that trades under BENCH_MIN_TRADED a day, and a name with
+ *  no CMF id (lib/cl/cmf.ts) cannot pass the fundamental leg until its RUT is
+ *  added there. The hyphen replaces TradingView's underscore. */
+export const IGPA_EXTRA = [
+  "SK", "BICE", "ANTARCHILE", "SMSAAM", "NUAM", "MINERA", "ENAEX", "MOLYMET", "BESALCO", "CAMANCHACA",
+  "SALMOCAM", "EISA", "MULTI-X", "INDISA", "LAS-CONDES", "PAZ", "TRICOT", "FORUS", "ALMENDRAL",
+  "MOLLER", "SOCOVESA", "EDELMAG", "HITES", "WATTS", "SCHWAGER", "SIEMEL", "ABC", "BANVIDA",
+];
+
+/** The bench's pool: the IPSA plus the rest of the IGPA. */
+export const BENCH_POOL = [...IPSA_MEMBERS, ...IGPA_EXTRA];
+
+/** A bench name must trade at least this many CLP a day (30-day average volume × close): orders here are CLP 1–5M. */
+export const BENCH_MIN_TRADED = 20_000_000;
+
 export const CL_BANKS = ["CHILE", "BSANTANDER", "BCI", "ITAUCL"];
 
 /** What moves the Chilean market from outside, read every run. */

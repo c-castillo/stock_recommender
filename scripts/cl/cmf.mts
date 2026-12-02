@@ -1,7 +1,7 @@
 /**
  * The CMF filings of the Chilean book's names (`lib/cl/cmf.ts`).
  *
- *   pnpm exec tsx scripts/cl/cmf.mts sync [TICKER …]   # held + active ADDs when none is given
+ *   pnpm exec tsx scripts/cl/cmf.mts sync [TICKER …]   # held, active ADDs, watchlist and the bench pool (IPSA + IGPA names with a CMF id) when none is given
  *   pnpm exec tsx scripts/cl/cmf.mts show TICKER [--days 90]
  *
  * `sync` also stores the latest period's statements (XBRL) and last
@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { CL_HOLDINGS, CL_WATCHLIST } from "@/lib/cl/config";
+import { CL_HOLDINGS, CL_RESTRICTED, CL_WATCHLIST, BENCH_POOL } from "@/lib/cl/config";
 import {
   CMF_DIR, CMF_ISSUER, isDividendNotice, loadCmfIndex, nextDuePeriod, noticeBody, saveCmfIndex, syncIssuer,
 } from "@/lib/cl/cmf";
@@ -31,7 +31,7 @@ function bookNames(): string[] {
   const held = files.length
     ? (JSON.parse(readFileSync(join(CL_HOLDINGS, files.at(-1)!), "utf8")) as ClStatement).positions.map((p) => p.ticker)
     : [];
-  return [...new Set([...held, ...loadClLedger().filter((a) => a.active).map((a) => a.ticker), ...Object.keys(CL_WATCHLIST)])];
+  return [...new Set([...held, ...loadClLedger().filter((a) => a.active).map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...BENCH_POOL.filter((t) => !CL_RESTRICTED[t] && CMF_ISSUER[t])])];
 }
 
 if (cmd === "sync") {

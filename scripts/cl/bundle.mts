@@ -13,8 +13,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import {
   BENCHMARK, CASH_APR_FALLBACK, CL_BANKS, CL_BOOK_HISTORY, CL_GROUP, CL_HOLDINGS, CL_TELEGRAM_CHATS, CL_TELEGRAM_GROUPS, CL_MACRO, CL_REPORTS,
-  CL_SECTORS, CL_SECTOR_OF, CL_WATCHLIST, COMMISSION_PC, COMMISSION_VERIFIED, IPSA_MEMBERS, RISK_PER_POSITION, clSectorOf, fromYahoo, yahooSymbol,
+  BENCH_MIN_TRADED, BENCH_POOL, CL_RESTRICTED, CL_SECTORS, CL_SECTOR_OF, CL_WATCHLIST, COMMISSION_PC, COMMISSION_VERIFIED, IPSA_MEMBERS, RISK_PER_POSITION, clSectorOf, fromYahoo, yahooSymbol,
 } from "@/lib/cl/config";
+import { screenBench, type BenchInput } from "@/lib/cl/bench";
 import { CMF_DIR, CMF_ISSUER, isDividendNotice, latestFiledPeriod, loadCmfIndex, nextDuePeriod, noticeBody } from "@/lib/cl/cmf";
 import { renderFinancials, type CmfStatements } from "@/lib/cl/financials";
 import type { ClStatement } from "@/lib/cl/holdings";
@@ -136,7 +137,7 @@ for (const f of holdingFiles) {
 const ledger = loadClLedger().filter((a) => a.active);
 const held = statement.positions.map((p) => p.ticker);
 const extraWatch = opt("watch")?.split(",") ?? [];
-const tickers = [...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch, ...IPSA_MEMBERS])];
+const tickers = [...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch, ...BENCH_POOL])];
 
 const [closes, rrg] = await Promise.all([
   closesFor([...tickers.map(yahooSymbol), BENCHMARK, ...CL_MACRO.map((m) => m.symbol)]),
@@ -153,6 +154,8 @@ type TvRow = {
   lastEx: string | null; dps: number | null; dpsYoy: number | null; yearsPaying: number | null;
   /** TradingView's own P/E (12 months), P/B and ROE: the check on the CMF figures, and the only ones for banks and AFPs. */
   pe: number | null; pb: number | null; roe: number | null;
+  /** CLP traded a day: 30-day average volume × close. */
+  traded: number | null;
 };
 async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
   const out = new Map<string, TvRow>();
@@ -166,13 +169,13 @@ async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
           "close", "SMA50", "SMA200", "Perf.1M", "Perf.3M", "Perf.YTD", "price_52_week_high", "price_52_week_low",
           "dividends_yield_current", "dividend_payout_ratio_ttm", "dividend_ex_date_upcoming", "dividend_amount_upcoming",
           "dividend_ex_date_recent", "dps_common_stock_prim_issue_fy", "dps_common_stock_prim_issue_yoy_growth_fy",
-          "continuous_dividend_payout", "price_earnings_ttm", "price_book_fq", "return_on_equity",
+          "continuous_dividend_payout", "price_earnings_ttm", "price_book_fq", "return_on_equity", "average_volume_30d_calc",
         ],
       }),
       signal: AbortSignal.timeout(15000),
     });
     for (const r of (await res.json()).data ?? []) {
-      const [close, sma50, sma200, m1, m3, ytd, hi, lo, yld, payout, nextEx, nextAmount, lastEx, dps, dpsYoy, years, pe, pb, roe] = r.d;
+      const [close, sma50, sma200, m1, m3, ytd, hi, lo, yld, payout, nextEx, nextAmount, lastEx, dps, dpsYoy, years, pe, pb, roe, vol30] = r.d;
       const day = (t: number | null) => (t ? new Date(t * 1000).toISOString().slice(0, 10) : null);
       out.set(r.s.replace(/^BCS:/, "").replace(/_/g, "-"), {
         close, sma50, sma200, m1, m3, ytd, hi, lo,
@@ -181,6 +184,7 @@ async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
         nextEx: day(nextEx), nextAmount: nextAmount ?? null, lastEx: day(lastEx),
         dps: dps ?? null, dpsYoy: dpsYoy != null ? dpsYoy / 100 : null, yearsPaying: years ?? null,
         pe: pe ?? null, pb: pb ?? null, roe: roe != null ? roe / 100 : null,
+        traded: vol30 != null && close ? vol30 * close : null,
       });
     }
   } catch {
@@ -188,7 +192,7 @@ async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
   }
   return out;
 }
-const tv = await tradingView([...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch, ...IPSA_MEMBERS, ...Object.keys(CL_SECTOR_OF), "CFMITNIPSA"])]);
+const tv = await tradingView([...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch, ...BENCH_POOL, ...Object.keys(CL_SECTOR_OF), "CFMITNIPSA"])]);
 const staleBars = new Map<string, number>();
 for (const [sym, bars] of closes) {
   const last = bars.slice(-125);
@@ -199,6 +203,19 @@ const techOf = new Map<string, Tech | null>();
 for (const [sym, bars] of closes) techOf.set(fromYahoo(sym), tech(bars));
 const rrgOf = new Map<string, RrgPoint>(rrg.map((p) => [fromYahoo(p.ticker), p]));
 const unpriced = tickers.filter((t) => !techOf.get(t));
+
+// The bench: IPSA members not held, not restricted, not on the user's watchlist
+// or the ledger (those have their own rows), screened on the technical leg.
+const benchPoolAll = BENCH_POOL.filter((t) => !held.includes(t) && !CL_RESTRICTED[t] && !CL_WATCHLIST[t] && !ledger.some((a) => a.ticker === t));
+const illiquid = benchPoolAll.filter((t) => (tv.get(t)?.traded ?? 0) < BENCH_MIN_TRADED);
+const benchPool = benchPoolAll.filter((t) => !illiquid.includes(t));
+const { bench: benchRows, parked: parkedRows } = screenBench(
+  benchPool.flatMap((t): BenchInput[] => {
+    const r = tv.get(t);
+    const slope = techOf.get(t)?.slope200 ?? null;
+    return r && r.close && r.sma50 && r.sma200 && r.hi ? [{ ticker: t, close: r.close, sma50: r.sma50, sma200: r.sma200, hi: r.hi, slope200: slope }] : [];
+  })
+);
 
 // ── The book at today's prices ───────────────────────────────────────────────
 
@@ -468,6 +485,38 @@ for (const [k, w] of Object.entries(CL_WATCHLIST)) {
   say();
 }
 
+say("## Bench: IPSA and IGPA names near a technical entry (not held)");
+say();
+say("The bench pool is the IPSA plus the rest of the IGPA (lib/cl/config.ts). It is screened every run on the technical leg alone (OWN TREND on TradingView's levels: close over a rising 200-day, not " +
+  "more than 20% over it, and near an entry: at the 50-day, within 3% of the 52-week high, or a dip-buy base). It needs no ADD and no " +
+  "report. A bench name is a candidate, not a BUY: read its CMF statements (FUNDAMENTAL BUY tests; the income test and DIVIDEND TRAP " +
+  "CHECK for a dividend candidate), its Fibonacci and DeMark read (`chart-read.py TICKER.SN`) and the results window, then decide. " +
+  "Restricted names, held names and the user's watchlist are not screened here.");
+say();
+if (!benchRows.length) say("Nothing is near an entry today.");
+else {
+  say("Ticker|Sector|Kind|Close|vs 50-day|vs 200-day|Yield|P/E|ROE|Next results (due)|What it is near");
+  say("---|---|---|---|---|---|---|---|---|---|---");
+  for (const b of benchRows) {
+    const r = tv.get(b.ticker)!;
+    const sec = clSectorOf(b.ticker);
+    const cal = loadCmfIndex()[b.ticker]?.calendar;
+    const nd = cal ? nextDuePeriod(cal, TODAY) : null;
+    const days = nd ? Math.round((Date.parse(nd.due) - Date.parse(TODAY)) / 86_400_000) : null;
+    say(`${b.ticker}|${sec ? CL_SECTORS[sec].label : "?"}|${b.kind}|${clp(r.close, 2)}|${pc(b.over50)}|${pc(b.over200)}|${r.yieldPc != null ? share(r.yieldPc) : "—"}|${clp(r.pe, 1)}|${r.roe != null ? share(r.roe) : "—"}|${nd ? `${nd.due}${days != null && days <= 10 ? " ⚠ no order" : ""}` : "not synced"}|${b.note}`);
+  }
+}
+say();
+if (benchRows.length < benchPool.length) {
+  say(`Parked (${parkedRows.length}, each with what brings it back; re-read in full on the WEEKLY report, one line each on a DAILY):`);
+  say();
+  for (const p of parkedRows) say(`- ${p.ticker}: ${p.note}`);
+  const unscreened = benchPool.filter((t) => !benchRows.some((b) => b.ticker === t) && !parkedRows.some((q) => q.ticker === t));
+  if (unscreened.length) say(`- Not screened (no TradingView level): ${unscreened.join(", ")}.`);
+}
+if (illiquid.length) say(`Not screened, trading under CLP ${clp(BENCH_MIN_TRADED / 1e6, 0)}M a day: ${illiquid.join(", ")}.`);
+say();
+
 // ── The corpus ───────────────────────────────────────────────────────────────
 
 const sections: [string, number, string][] = [
@@ -506,7 +555,7 @@ for (const [group, days, about] of sections) {
 // Dividend notices over a year, for the names the book holds or watches: the
 // Telegram groups' forwarded material facts are the record of what each
 // company declared, which TradingView's yield only summarises.
-const watched = [...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch])];
+const watched = [...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch, ...benchRows.map((b) => b.ticker)])];
 const names = new Map(watched.map((t) => {
   const p = statement.positions.find((x) => x.ticker === t);
   const word = (p?.company ?? "").replace(/^(ADMINISTRADORA DE FONDOS DE PENSIONES|EMPRESAS|EMBOTELLADORA|BANCO DE|VINA|ZONA FRANCA DE)\s+/i, "").split(/\s+/)[0];

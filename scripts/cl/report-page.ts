@@ -141,7 +141,7 @@ ${PAGE_CSS}</style>
     <ul class="list card">
 ${heldRows}
     </ul>
-    ${others.length ? `<details class="fold card"><summary>Not held: watchlist and avoid (${others.length})</summary>
+    ${others.length ? `<details class="fold card"><summary>Not held: bench, watchlist and avoid (${others.length})</summary>
       <ul class="list">
 ${otherRows}
       </ul>

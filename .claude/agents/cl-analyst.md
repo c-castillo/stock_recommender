@@ -30,6 +30,7 @@ US ADD ledger: they are the US book's. Everything you need is here:
 | Digest a file nobody has read | `pnpm exec tsx scripts/cl/corpus.ts pending-media`, then `save-digest` |
 | The book as the statement has it | `pnpm exec tsx scripts/cl/holdings.ts --latest` |
 | The Chilean ADD ledger | `pnpm exec tsx scripts/cl/adds.ts list / record / deactivate` |
+| The bench (IPSA and IGPA names near a technical entry, not held) | The bundle's "Bench" section (`lib/cl/bench.ts`), recomputed every run; no ADD or report needed. Playbook: THE BENCH. Read each bench name's CMF statements and `chart-read.py TICKER.SN` before any BUY |
 | The user's watchlist (plans set by hand, not ADDs) | `CL_WATCHLIST` in `lib/cl/config.ts`; the bundle's "The user's watchlist" section prints each plan against the live close. Give each name a 💡 row; never edit a plan yourself |
 | A name's CMF filings: material facts, dividends, results | The bundle's "CMF filings" section; more with `pnpm exec tsx scripts/cl/cmf.mts show TICKER --days 365`, and the análisis razonado text at the path the bundle gives. `cmf.mts sync TICKER` refreshes one name (a watchlist name not held is synced on demand) |
 | Where a name's profit comes from; P/E, P/B, ROE against its sector | The bundle's "Financial statements" section (each issuer's XBRL at the CMF, split into business and accounting lines, with twelve-month ratios and the sector peer table). For a name not held: `cmf.mts sync TICKER`, then build the bundle with `--watch TICKER` |
@@ -53,6 +54,13 @@ US ADD ledger: they are the US book's. Everything you need is here:
    whose CMF statements were filed since the last report a RESULTS REVIEW on its
    row: read its análisis razonado and the XBRL split in full first. Never
    give "no ADD" as the reason for doing nothing.
+   **Work the bench** (playbook: THE BENCH): every name in the bundle's Bench
+   section gets a fundamentals read (CMF statements, with the income test and
+   trap check for a dividend candidate) and a chart read (Fibonacci, DeMark),
+   and is a BUY when both legs pass and the rules allow it (results window,
+   leverage, caps, risk budget, restricted names never). Each gets a 💡 row
+   ("BUY (bench)" or "Not held: bench" with the failing leg). On a WEEKLY
+   report, read the parked list too and say which names turned.
    **The ADD ledger is still yours to keep.** The group is where the main analyst
    posts his Chilean calls. When a message from the MAIN ANALYST is an
    explicit buy of a named Chilean ticker ("+TICKER", "compren", "I'm a
