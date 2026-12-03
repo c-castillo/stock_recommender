@@ -82,6 +82,11 @@ the foreground with a 10-minute timeout. In order it does:
    bench names (`.whatsapp/bench-archive.json`, deactivated from the ADD ledger
    because they were far from an entry) re-read with the chart reads.
 
+   On every run also `TODAY.ideas.md` (`scripts/report-ideas.py`): every
+   ticker with a bullish report or PDF idea, not held and not on the ADD
+   ledger, screened into WATCHLIST (passes the mechanical gates) and BENCH
+   (one gate short); the bench is kept in `.whatsapp/report-bench.json`.
+
 It writes `TODAY.run.json` and ends with the lines for the analyst's prompt:
 TODAY, DEPTH, PREV, `fullDetailDays`, the session and what the prices are.
 
@@ -213,7 +218,14 @@ TODAY, DEPTH, PREV and `N` (`fullDetailDays`).
 > The previous report is PREV. Read these three before you write <or: which
 > one is missing>: `.whatsapp/reports/TODAY.orders-status.md` (what became of
 > PREV's orders, from the broker), `.whatsapp/reports/TODAY.scorecard.md` and
-> `.whatsapp/reports/TODAY.events.md`. On a WEEKLY run also read
+> `.whatsapp/reports/TODAY.events.md`. Also read
+> `.whatsapp/reports/TODAY.ideas.md`, the screen of report and PDF ideas. Add
+> its best WATCHLIST names (at most 10: most support, then cleanest chart) to
+> the report as "Not held — " watchlist rows with their trigger or stop, and one
+> line naming the BENCH names closest to entry with the gate each is missing.
+> The screen is mechanical: a name becomes a BUY only after the full read
+> (frame, named Fibonacci level, DeMark, room, news) under the playbook's rules.
+> Never record a report idea on the ADD ledger. On a WEEKLY run also read
 > `.whatsapp/reports/TODAY.bench-archive.md`: a name it flags as PASSES OWN TREND
 > or DIP-BUY BASE (a rising 200-day, the close back above it) is a candidate to
 > bring back to the bench with `record_main_analyst_add`, and the report's

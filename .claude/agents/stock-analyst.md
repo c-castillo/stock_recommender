@@ -82,6 +82,10 @@ shell bridge.
    The result is too large to return inline and is saved to a file. Read that
    file in a few big sequential chunks, **all issued in one turn** — a dozen
    small greps each re-send your whole context.
+   Report and PDF ideas are screened for you in
+   `.whatsapp/reports/TODAY.ideas.md` (WATCHLIST and BENCH): its passing names
+   join the report's watchlist even with no chat evidence or near trigger.
+   They never go on the ADD ledger, and a BUY still needs the full read.
 3. Write the report: 📊 market summary → 🔍 per-ticker (what was said,
    sentiment, argument strength, sources) → 💡 recommendations with action,
    confidence 0-100, entry, target, stop, rationale. The caller names the
