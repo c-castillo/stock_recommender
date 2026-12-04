@@ -24,6 +24,8 @@ same every night, which is the point of having them in a script:
   discipline no BUY of a leveraged long fund, no new stop more than 10% under
              the entry, and every held long more than 10% under its cost is sold
              (or trimmed, when the row says it is an ACTIVE or AGING ADD)
+  lock       every held winner's row has a stop at or above its PROFIT LOCK level,
+             unless the row sells it
   orders     the orders file agrees with the rows, and a sale that must fill is
              priced to fill
 
@@ -42,12 +44,20 @@ then backs up the live recommendations, replaces them, verifies the dashboard
 took them and saves the book snapshot for tomorrow's diff.
 """
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import levels  # noqa: E402
 from marketdata import Closes, HEDGES, REPORTS, RISK_PER_POSITION, ROOT, UNDERLYING, api, load
+
+_spec = importlib.util.spec_from_file_location(
+    "chart_read", os.path.join(os.path.dirname(os.path.abspath(__file__)), "chart-read.py"))
+chart_read = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(chart_read)
 
 HELD_ROW = re.compile(r"^HOLD\s+[\d,.]+\s*sh\s*=\s*\$")
 MONEY = re.compile(r"\$\s*([\d,]+(?:\.\d+)?)")
@@ -310,6 +320,38 @@ def check_discipline(recs, positions, prices, orders=()):
     return bad
 
 
+def check_lock(recs, positions, bars, closed):
+    """PROFIT LOCK: `bars` is {ticker: [(date, high, low, close)]}."""
+    bad = []
+    rows = {r["ticker"]: r for r in recs}
+    sold = {t for t, side, _, _ in order_rows(recs) if side == "SELL"}
+    for p in positions:
+        t = p["ticker"]
+        if t in HEDGES or t in sold or not p.get("shares"):
+            continue
+        if not bars.get(t):
+            if p.get("avg_cost"):
+                bad.append(f"{t}: no bars to check its PROFIT LOCK")
+            continue
+        lock = levels.lock_for(p, bars[t], closed)
+        stop = first_money((rows.get(t) or {}).get("stopLoss"))
+        if lock and (not stop or stop < lock - 0.01):
+            shown = f"${stop:,.2f}" if stop else "missing"
+            bad.append(f"{t}: stop {shown} is under its PROFIT LOCK ${lock:,.2f}")
+    return bad
+
+
+def held_bars(positions):
+    out = {}
+    for p in positions:
+        if p["ticker"] not in HEDGES:
+            try:
+                out[p["ticker"]] = chart_read.bars(p["ticker"], "1d")
+            except Exception as e:
+                print(f"  {p['ticker']}: no bars ({e})", file=sys.stderr)
+    return out
+
+
 def check_orders(recs, orders, held, prices):
     bad = []
     rows = {(t, side.lower()): s for t, side, s, _ in order_rows(recs)}
@@ -451,6 +493,8 @@ def main():
             ("trend", check_trend(recs, trend_bars(recs))),
             ("discipline", waive_price(check_discipline(recs, book.get("positions", []), prices, orders))),
             ("orders", check_orders(recs, orders, held, prices)),
+            ("lock", check_lock(recs, book.get("positions", []), held_bars(book.get("positions", [])),
+                                (book.get("orders") or {}).get("closed", []))),
         ]
     else:
         notes = []

@@ -304,6 +304,23 @@ class PublishChecks(unittest.TestCase):
         self.assertTrue(any("MU is in the orders file" in b for b in publish.check_orders(recs, extra, {"LRCX": 14, "MU": 3}, {})))
 
 
+class ProfitLock(unittest.TestCase):
+    def test_tiers(self):
+        lock = levels.profit_lock
+        self.assertIsNone(lock(100, 104.9, 104.9, 2))
+        self.assertAlmostEqual(lock(100, 106, 106, 2), 100.6)
+        self.assertAlmostEqual(lock(100, 112, 112, 2), 108)  # best − 2 ATR
+        self.assertAlmostEqual(lock(100, 110, 110, 5), 104)  # cost + 4% holds
+        self.assertAlmostEqual(lock(100, 130, 130, 4), 124)  # best − 1.5 ATR
+        self.assertAlmostEqual(lock(100, 106, 101, 3), 98)   # one ATR of room
+
+    def test_opened_on(self):
+        o = lambda side, qty, day: {"ticker": "A", "side": side, "filledQty": qty, "createdAt": day}  # noqa: E731
+        fills = [o("buy", 5, "2026-01-02"), o("sell", 5, "2026-02-02"), o("buy", 3, "2026-03-02")]
+        self.assertEqual(levels.opened_on("A", 3, fills), "2026-03-02")
+        self.assertIsNone(levels.opened_on("A", 9, fills))
+
+
 class StopParser(unittest.TestCase):
     def test_the_first_dollar_figure_is_the_level(self):
         level = lambda s: float(stop_check.LEVEL.search(s).group(1).replace(",", ""))  # noqa: E731

@@ -99,9 +99,10 @@ def main():
     print(f"\n## Volatility and stops (ATR 14 from Yahoo daily bars, last bar {last})")
     print("A stop closer than one ATR to the close sits inside a normal day's range. The playbook's STOP HIERARCHY builds "
           "a stop from the Fibonacci and DeMark level first, one ATR under it, and never under the 90% floor; "
-          "\"Level stop\" is that stop from today's close (the zone's lower edge − 1 ATR), \"Zone\" the levels behind it.")
-    print("\nTicker|Shares|Close|ATR|ATR %|Resting stop|Distance|In ATRs|90% floor|Zone (lower edge)|Level stop|Flag")
-    print("---|---|---|---|---|---|---|---|---|---|---|---")
+          "\"Level stop\" is that stop from today's close (the zone's lower edge − 1 ATR), \"Zone\" the levels behind it. "
+          "\"Profit lock\" is the lowest stop the playbook's PROFIT LOCK allows a winner.")
+    print("\nTicker|Shares|Close|ATR|ATR %|Resting stop|Distance|In ATRs|90% floor|Zone (lower edge)|Level stop|Profit lock|Flag")
+    print("---|---|---|---|---|---|---|---|---|---|---|---|---")
     for p in held:
         t, d = p["ticker"], bars.get(p["ticker"])
         if not d or len(d) < 16:
@@ -114,11 +115,14 @@ def main():
         lv = levels.stop_for(d)
         zone = "—" if lv is None else f"${lv['zone_lo']:,.2f} ({lv['zone'][-1]['label'][:48]})"
         lstop = "—" if lv is None else f"${lv['structural']:,.2f}" + (" (under the floor)" if floor and lv["structural"] < floor else "")
+        lock = levels.lock_for(p, d, orders["closed"])
+        if lock and (top is None or lock > top + 0.01):
+            flag = "; ".join(x for x in (flag, f"raise the stop to ${lock:,.2f} (PROFIT LOCK)") if x)
         print(f"{t}|{p['shares']:g}|${close:,.2f}|${a:,.2f}|{100 * a / close:.1f}%|"
               f"{', '.join(f'{q:g} at ${s:,.2f}' for q, s in stops) or '—'}|"
               f"{'—' if top is None else f'{100 * (top / close - 1):+.1f}%'}|"
               f"{'—' if top is None else f'{(close - top) / a:.1f}'}|"
-              f"{'—' if floor is None else f'${floor:,.2f}'}|{zone}|{lstop}|{flag}")
+              f"{'—' if floor is None else f'${floor:,.2f}'}|{zone}|{lstop}|{'—' if lock is None else f'${lock:,.2f}'}|{flag}")
 
     print(f"\n### Stopped out in the last {RECENT_SESSIONS} sessions (the WHIPSAW watch)")
     print("Ticker|Stopped|Fill|Stop|Last close|Closed back above the stop?|Sessions since|Low of that session|Re-entry stop (low − 1 ATR)")

@@ -16,6 +16,56 @@ supports.
 """
 import datetime as dt
 
+#: PROFIT LOCK (the playbook): (best close above cost, ATRs under that close).
+LOCK_TIERS = ((0.20, 1.5), (0.10, 2.0))
+LOCK_BREAKEVEN_AT = 0.05
+#: Cost plus both commissions: what a break-even stop has to fetch.
+BREAKEVEN = 1.006
+#: The least a stop locks once a tier with ATRs applies.
+LOCK_MIN = 1.04
+
+
+def profit_lock(cost, best, last, atr):
+    """The lowest stop a winner may have, or None while its best close since
+    entry is under cost + 5%. Never closer than one ATR to the last close, so
+    the result can sit under a stop already resting: a stop only moves up."""
+    gain = best / cost - 1
+    if gain < LOCK_BREAKEVEN_AT - 1e-9:
+        return None
+    level = cost * BREAKEVEN
+    for at, k in LOCK_TIERS:
+        if gain >= at - 1e-9:
+            level = max(cost * LOCK_MIN, best - k * atr)
+            break
+    return min(level, last - atr)
+
+
+def opened_on(ticker, shares, closed):
+    """The day of the buy that took today's position up from zero, from the
+    broker's fills (as openedOn in lib/market/history.ts); None when the
+    history ends before the position does."""
+    fills = sorted((o for o in closed if o["ticker"] == ticker and (o.get("filledQty") or 0) > 0),
+                   key=lambda o: o["createdAt"], reverse=True)
+    held = shares
+    for o in fills:
+        held += -o["filledQty"] if o["side"] == "buy" else o["filledQty"]
+        if o["side"] == "buy" and held <= 1e-6:
+            return o["createdAt"][:10]
+    return None
+
+
+def lock_for(position, rows, closed):
+    """profit_lock for a held position from daily bars. Without an entry date
+    the best close is taken as the last one, which only understates the lock."""
+    cost = position.get("avg_cost")
+    if not cost or len(rows) < 15:
+        return None
+    since = opened_on(position["ticker"], position["shares"], closed)
+    last = rows[-1][3]
+    best = max([r[3] for r in rows if since and r[0].isoformat() >= since] or [last])
+    return profit_lock(cost, best, last, atr14(rows))
+
+
 FIB_RATIOS = (0.236, 0.382, 0.5, 0.618, 0.786)
 #: A level this close to a neighbour (in ATRs) is one zone with it.
 ZONE_GAP_ATR = 0.5
