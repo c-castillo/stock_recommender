@@ -131,7 +131,9 @@ you commit to it. Precision matters more than speed here.
   Every BUY row and every Stops row names the level (kind, anchors, price),
   the ATR buffer, the floor, and whether the stop is LEVEL-BOUND or
   CAP-BOUND. A held long's stop is raised to its level stop when that is
-  above what rests; it is never lowered.
+  above what rests; it is never lowered. A new BUY's stop and the stop of a
+  held long that is not a winner stay at least two ATRs from the price
+  (the playbook's PROFIT LOCK and STOP HIERARCHY).
 - **The orders status file.** What became of the last report's orders, from
   the broker: filled and at what price, working, expired, never sent, waiting.
   Every order in it that did not fill is resolved in your report in one line

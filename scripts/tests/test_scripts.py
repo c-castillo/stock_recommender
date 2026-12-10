@@ -305,14 +305,13 @@ class PublishChecks(unittest.TestCase):
 
 
 class ProfitLock(unittest.TestCase):
-    def test_tiers(self):
+    def test_winner(self):
         lock = levels.profit_lock
-        self.assertIsNone(lock(100, 104.9, 104.9, 2))
-        self.assertAlmostEqual(lock(100, 106, 106, 2), 100.6)
-        self.assertAlmostEqual(lock(100, 112, 112, 2), 108)  # best − 2 ATR
-        self.assertAlmostEqual(lock(100, 110, 110, 5), 104)  # cost + 4% holds
-        self.assertAlmostEqual(lock(100, 130, 130, 4), 124)  # best − 1.5 ATR
-        self.assertAlmostEqual(lock(100, 106, 101, 3), 98)   # one ATR of room
+        self.assertIsNone(lock(100, 101.9, 101.9, 2))       # under one ATR over cost
+        self.assertAlmostEqual(lock(100, 102, 102, 2), 100)  # one ATR of room first
+        self.assertAlmostEqual(lock(100, 103, 103, 2), 101)  # best − 1 ATR
+        self.assertAlmostEqual(lock(100, 130, 130, 4), 126)
+        self.assertAlmostEqual(lock(100, 106, 101, 3), 98)
 
     def test_opened_on(self):
         o = lambda side, qty, day: {"ticker": "A", "side": side, "filledQty": qty, "createdAt": day}  # noqa: E731
@@ -361,8 +360,9 @@ class LevelsTests(unittest.TestCase):
         r = levels.stop_for(rows)
         self.assertAlmostEqual(r["structural"], r["zone_lo"] - levels.BUFFER_ATR * r["atr"])
         self.assertAlmostEqual(r["floor"], 0.9 * rows[-1][3])
-        self.assertEqual(r["stop"], max(r["structural"], r["floor"]))
-        self.assertEqual(r["cap_bound"], r["structural"] < r["floor"])
+        self.assertAlmostEqual(r["loose"], min(r["structural"], rows[-1][3] - levels.LOOSE_ATR * r["atr"]))
+        self.assertEqual(r["stop"], max(r["loose"], r["floor"]))
+        self.assertEqual(r["cap_bound"], r["loose"] < r["floor"])
         self.assertLess(r["stop"], rows[-1][3])
 
     def test_a_wide_atr_is_cap_bound(self):

@@ -106,10 +106,11 @@ def stop_ladder(d):
         f"  STOP HIERARCHY: zone {r['zone_lo']:.2f}–{r['zone_hi']:.2f} ({len(z)} level{'s' if len(z) > 1 else ''}"
         f"{', confluence ' + ' · '.join(r['confluence']) if r['confluence'] else ''}) "
         f"− 1 ATR {a:.2f} = {r['structural']:.2f} ({100 * (r['structural'] / close - 1):+.1f}%) · "
+        f"at least {levels.LOOSE_ATR:g} ATR of room → {r['loose']:.2f} · "
         f"loss floor {r['floor']:.2f} → "
         + (f"CAP-BOUND: rests at {r['floor']:.2f}; the chart exit is a daily close under {r['zone_lo']:.2f}"
            + ("" if close - r["zone_lo"] >= a else " (NOT used: under 1 ATR from the close, too tight)")
-           if r["cap_bound"] else f"LEVEL-BOUND: rests at {r['structural']:.2f}")
+           if r["cap_bound"] else f"LEVEL-BOUND: rests at {r['loose']:.2f}")
     )
 
 

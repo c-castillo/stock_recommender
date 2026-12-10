@@ -16,28 +16,24 @@ supports.
 """
 import datetime as dt
 
-#: PROFIT LOCK (the playbook): (best close above cost, ATRs under that close).
-LOCK_TIERS = ((0.20, 1.5), (0.10, 2.0))
-LOCK_BREAKEVEN_AT = 0.05
+#: PROFIT LOCK (the playbook): a winner's best close is at least this many ATRs
+#: over its cost, and its stop trails that close by this many.
+LOCK_AT_ATR = 1.0
+LOCK_TRAIL_ATR = 1.0
+#: Any other stop is never closer than this many ATRs to the price.
+LOOSE_ATR = 2.0
 #: Cost plus both commissions: what a break-even stop has to fetch.
 BREAKEVEN = 1.006
-#: The least a stop locks once a tier with ATRs applies.
-LOCK_MIN = 1.04
 
 
 def profit_lock(cost, best, last, atr):
     """The lowest stop a winner may have, or None while its best close since
-    entry is under cost + 5%. Never closer than one ATR to the last close, so
-    the result can sit under a stop already resting: a stop only moves up."""
-    gain = best / cost - 1
-    if gain < LOCK_BREAKEVEN_AT - 1e-9:
+    entry is under cost + 1 ATR. Trails that close by one ATR, never under
+    break-even, and never closer than one ATR to the last close, so the result
+    can sit under a stop already resting: a stop only moves up."""
+    if best - cost < LOCK_AT_ATR * atr - 1e-9:
         return None
-    level = cost * BREAKEVEN
-    for at, k in LOCK_TIERS:
-        if gain >= at - 1e-9:
-            level = max(cost * LOCK_MIN, best - k * atr)
-            break
-    return min(level, last - atr)
+    return min(max(cost * BREAKEVEN, best - LOCK_TRAIL_ATR * atr), last - atr)
 
 
 def opened_on(ticker, shares, closed):
@@ -240,7 +236,8 @@ def averages(rows):
 
 def stop_for(rows, entry=None):
     """The STOP HIERARCHY on these bars: the zone of structural levels the entry
-    holds above, one ATR under it, against the loss floor. `entry` defaults to
+    holds above, one ATR under it and no closer than LOOSE_ATR to the entry,
+    against the loss floor. `entry` defaults to
     the last close. Returns a dict, or None when no level lies under the entry."""
     entry = rows[-1][3] if entry is None else entry
     atr = atr14(rows)
@@ -256,10 +253,11 @@ def stop_for(rows, entry=None):
     lo = zone[-1]["price"]
     structural = lo - BUFFER_ATR * atr
     floor = FLOOR * entry
+    loose = min(structural, entry - LOOSE_ATR * atr)
     avgs = averages(rows)
     near = [f"SMA{n} {v:.2f}" for n, v in avgs.items() if any(abs(v - z["price"]) <= 0.5 * atr for z in zone)]
     return {
         "entry": entry, "atr": atr, "zone": zone, "zone_hi": zone[0]["price"], "zone_lo": lo,
-        "structural": structural, "floor": floor, "cap_bound": structural < floor,
-        "stop": max(structural, floor), "confluence": near, "ladder": sup,
+        "structural": structural, "loose": loose, "floor": floor, "cap_bound": loose < floor,
+        "stop": max(loose, floor), "confluence": near, "ladder": sup,
     }

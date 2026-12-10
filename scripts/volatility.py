@@ -98,7 +98,8 @@ def main():
     last = max((d[-1][0] for d in bars.values()), default=None)
     print(f"\n## Volatility and stops (ATR 14 from Yahoo daily bars, last bar {last})")
     print("A stop closer than one ATR to the close sits inside a normal day's range. The playbook's STOP HIERARCHY builds "
-          "a stop from the Fibonacci and DeMark level first, one ATR under it, and never under the 90% floor; "
+          "a stop from the Fibonacci and DeMark level first, one ATR under it, and never under the 90% floor; a name that is not "
+          "a winner also keeps two ATRs of room from the close; "
           "\"Level stop\" is that stop from today's close (the zone's lower edge − 1 ATR), \"Zone\" the levels behind it. "
           "\"Profit lock\" is the lowest stop the playbook's PROFIT LOCK allows a winner.")
     print("\nTicker|Shares|Close|ATR|ATR %|Resting stop|Distance|In ATRs|90% floor|Zone (lower edge)|Level stop|Profit lock|Flag")
@@ -114,8 +115,10 @@ def main():
         flag = "no stop rests" if top is None else ("inside 1 ATR: a normal day can take it" if close - top < a else "")
         lv = levels.stop_for(d)
         zone = "—" if lv is None else f"${lv['zone_lo']:,.2f} ({lv['zone'][-1]['label'][:48]})"
-        lstop = "—" if lv is None else f"${lv['structural']:,.2f}" + (" (under the floor)" if floor and lv["structural"] < floor else "")
         lock = levels.lock_for(p, d, orders["closed"])
+        # A winner takes the level itself; anything else keeps two ATRs of room.
+        key = "structural" if lock else "loose"
+        lstop = "—" if lv is None else f"${lv[key]:,.2f}" + (" (under the floor)" if floor and lv[key] < floor else "")
         if lock and (top is None or lock > top + 0.01):
             flag = "; ".join(x for x in (flag, f"raise the stop to ${lock:,.2f} (PROFIT LOCK)") if x)
         print(f"{t}|{p['shares']:g}|${close:,.2f}|${a:,.2f}|{100 * a / close:.1f}%|"
