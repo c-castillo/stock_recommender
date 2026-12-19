@@ -17,9 +17,12 @@ supports.
 import datetime as dt
 
 #: PROFIT LOCK (the playbook): a winner's best close is at least this many ATRs
-#: over its cost, and its stop trails that close by this many.
+#: over its cost, and its stop trails that close by this many. Two, not one,
+#: since 2026-12-19: a one-ATR trail sat inside a normal day's range and sold
+#: PANW and CSCO on pullbacks they then recovered (replay of the 2026-12 exits:
+#: +$454 actual, +$692 at two ATRs).
 LOCK_AT_ATR = 1.0
-LOCK_TRAIL_ATR = 1.0
+LOCK_TRAIL_ATR = 2.0
 #: Any other stop is never closer than this many ATRs to the price.
 LOOSE_ATR = 2.0
 #: Cost plus both commissions: what a break-even stop has to fetch.
@@ -28,7 +31,7 @@ BREAKEVEN = 1.006
 
 def profit_lock(cost, best, last, atr):
     """The lowest stop a winner may have, or None while its best close since
-    entry is under cost + 1 ATR. Trails that close by one ATR, never under
+    the last buy is under cost + 1 ATR. Trails that close by two ATRs, never under
     break-even, and never closer than one ATR to the last close, so the result
     can sit under a stop already resting: a stop only moves up."""
     if best - cost < LOCK_AT_ATR * atr - 1e-9:
@@ -50,13 +53,30 @@ def opened_on(ticker, shares, closed):
     return None
 
 
+def last_bought_on(ticker, shares, closed):
+    """The day of the latest buy in today's position: where a winner's best
+    close is counted from. An add moves the average cost, so a close made
+    before it says nothing about the new cost (LLY, 2026-12-13: an average-down
+    add counted the first lot's high against the new cost, became a "winner"
+    the next day and was stopped out inside one ATR). None when the history
+    ends before the position does."""
+    since = opened_on(ticker, shares, closed)
+    if not since:
+        return None
+    bought = [o["createdAt"][:10] for o in closed
+              if o["ticker"] == ticker and o["side"] == "buy" and (o.get("filledQty") or 0) > 0
+              and o["createdAt"][:10] >= since]
+    return max(bought, default=since)
+
+
 def lock_for(position, rows, closed):
-    """profit_lock for a held position from daily bars. Without an entry date
-    the best close is taken as the last one, which only understates the lock."""
+    """profit_lock for a held position from daily bars. The best close counts
+    from the last buy; without one the best close is taken as the last one,
+    which only understates the lock."""
     cost = position.get("avg_cost")
     if not cost or len(rows) < 15:
         return None
-    since = opened_on(position["ticker"], position["shares"], closed)
+    since = last_bought_on(position["ticker"], position["shares"], closed)
     last = rows[-1][3]
     best = max([r[3] for r in rows if since and r[0].isoformat() >= since] or [last])
     return profit_lock(cost, best, last, atr14(rows))

@@ -308,16 +308,26 @@ class ProfitLock(unittest.TestCase):
     def test_winner(self):
         lock = levels.profit_lock
         self.assertIsNone(lock(100, 101.9, 101.9, 2))       # under one ATR over cost
-        self.assertAlmostEqual(lock(100, 102, 102, 2), 100)  # one ATR of room first
-        self.assertAlmostEqual(lock(100, 103, 103, 2), 101)  # best − 1 ATR
-        self.assertAlmostEqual(lock(100, 130, 130, 4), 126)
-        self.assertAlmostEqual(lock(100, 106, 101, 3), 98)
+        self.assertAlmostEqual(lock(100, 102, 102, 2), 100)    # one ATR of room first
+        self.assertAlmostEqual(lock(100, 110, 110, 2), 106)   # best − 2 ATR
+        self.assertAlmostEqual(lock(100, 130, 130, 4), 122)
+        self.assertAlmostEqual(lock(100, 106, 101, 3), 98)    # never inside 1 ATR of the close
 
     def test_opened_on(self):
         o = lambda side, qty, day: {"ticker": "A", "side": side, "filledQty": qty, "createdAt": day}  # noqa: E731
         fills = [o("buy", 5, "2026-01-02"), o("sell", 5, "2026-02-02"), o("buy", 3, "2026-03-02")]
         self.assertEqual(levels.opened_on("A", 3, fills), "2026-03-02")
         self.assertIsNone(levels.opened_on("A", 9, fills))
+
+    def test_best_close_counts_from_the_last_buy(self):
+        o = lambda side, qty, day: {"ticker": "A", "side": side, "filledQty": qty, "createdAt": day}  # noqa: E731
+        fills = [o("buy", 1, "2026-12-03"), o("buy", 1, "2026-12-13")]
+        self.assertEqual(levels.last_bought_on("A", 2, fills), "2026-12-13")
+        # An average-down add: the first lot's high (130) is not counted against the new cost.
+        day = dt.date(2026, 11, 2)
+        rows = [(day + dt.timedelta(days=i), 131, 129, 130) for i in range(20)]
+        rows += [(dt.date(2026, 12, 13), 101, 99, 100), (dt.date(2026, 12, 14), 102, 100, 101)]
+        self.assertIsNone(levels.lock_for({"ticker": "A", "shares": 2, "avg_cost": 115}, rows, fills))
 
 
 class StopParser(unittest.TestCase):
