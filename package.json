@@ -7,6 +7,7 @@
     "node": ">=26"
   },
   "scripts": {
+    "queues": "python3 scripts/queues.py",
     "dev": "NODE_OPTIONS=--disable-warning=DEP0205 next dev",
     "build": "NODE_OPTIONS=--disable-warning=DEP0205 next build",
     "start": "NODE_OPTIONS=--disable-warning=DEP0205 next start",
