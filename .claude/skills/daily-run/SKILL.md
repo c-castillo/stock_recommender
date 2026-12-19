@@ -75,17 +75,21 @@ the foreground with a 10-minute timeout. In order it does:
    error gets one disconnect and connect and one retry; a group with
    `gap: true` gets a 14-day backfill.
 3. What became of the last report's orders (`TODAY.orders-status.md`), the
-   scorecard (`TODAY.scorecard.md`, with the rule review on a WEEKLY run) and
+   scorecard (`TODAY.scorecard.md`, with the rule review on a WEEKLY run),
    the earnings and headlines (`TODAY.events.md`) for the held longs, the ADDs
    not held, every ticker with an open order and every name the last report
-   wanted to buy. On a WEEKLY run also `TODAY.bench-archive.md`: the archived
+   wanted to buy. On every run also `TODAY.bench-archive.md`: the archived
    bench names (`.whatsapp/bench-archive.json`, deactivated from the ADD ledger
    because they were far from an entry) re-read with the chart reads.
+
+   On every run also `TODAY.adds.md` (`scripts/add-check.py`): for every held
+   long, the shares ADD TO HELD allows or the one thing blocking it.
 
    On every run also `TODAY.ideas.md` (`scripts/report-ideas.py`): every
    ticker with a bullish report or PDF idea, not held and not on the ADD
    ledger, screened into WATCHLIST (passes the mechanical gates) and BENCH
-   (one gate short); the bench is kept in `.whatsapp/report-bench.json`.
+   (one gate short); the bench is kept in `.whatsapp/report-bench.json`. Its
+   READY block is the queue of at most six names the analyst must answer.
 
 It writes `TODAY.run.json` and ends with the lines for the analyst's prompt:
 TODAY, DEPTH, PREV, `fullDetailDays`, the session and what the prices are.
@@ -202,6 +206,14 @@ this step to save time. Unattended, it runs the same way.
 Fill the prompt from the preflight's last lines and from `TODAY.run.json`:
 TODAY, DEPTH, PREV and `N` (`fullDetailDays`).
 
+**The user's notes for this run.** When `.whatsapp/next-run.md` exists, it
+holds one-off instructions the user gave between runs, such as stops to
+re-issue. Add its contents to the end of the prompt under "The user's
+instructions for this run (binding, one time):". Once the report is published,
+move the file to `.whatsapp/reports/TODAY.next-run.md`, so it applies once and
+the record stays. Unattended runs follow it too: it changes what the report
+asks for, not who places the orders.
+
 > Run the analysis for TODAY at depth DEPTH (the playbook's REPORT DEPTH). The
 > Zesty portfolio and WhatsApp corpus were just synced, the noise pass ran, and
 > the media was digested.
@@ -219,18 +231,18 @@ TODAY, DEPTH, PREV and `N` (`fullDetailDays`).
 > one is missing>: `.whatsapp/reports/TODAY.orders-status.md` (what became of
 > PREV's orders, from the broker), `.whatsapp/reports/TODAY.scorecard.md` and
 > `.whatsapp/reports/TODAY.events.md`. Also read
-> `.whatsapp/reports/TODAY.ideas.md`, the screen of report and PDF ideas. Add
-> its best WATCHLIST names (at most 10: most support, then cleanest chart) to
-> the report as "Not held — " watchlist rows with their trigger or stop, and one
-> line naming the BENCH names closest to entry with the gate each is missing.
-> The screen is mechanical: a name becomes a BUY only after the full read
-> (frame, named Fibonacci level, DeMark, room, news) under the playbook's rules.
-> Never record a report idea on the ADD ledger. On a WEEKLY run also read
+> `.whatsapp/reports/TODAY.adds.md` and apply ADD TO HELD: a name with a share
+> count gets a BUY row, or its HOLD row says "ADD blocked:" and why; every
+> other held row names its blocker in a few words. Also read
+> `.whatsapp/reports/TODAY.ideas.md` and follow your REPORT-IDEA QUEUE section:
+> every READY name gets a full read and a verdict (BUY, WAIT with a trigger, or
+> REJECT), recorded with `report-ideas.py verdict`; at most 2 new names from
+> report ideas are BUYs in one run. Also read
 > `.whatsapp/reports/TODAY.bench-archive.md`: a name it flags as PASSES OWN TREND
 > or DIP-BUY BASE (a rising 200-day, the close back above it) is a candidate to
 > bring back to the bench with `record_main_analyst_add`, and the report's
-> 💡 section says so in one line with its trigger; archived names that still fail stay
-> archived and are not mentioned.
+> 💡 section says so in one line with its trigger; archived names that still fail
+> stay archived and are not mentioned.
 > 1. Call `corpus_status`; if the newest message is over a day old, stop and say
 >    so. If it shows undigested media, digest it per your step 0.
 > 2. Call `analysis_bundle` with `fullDetailDays: N`.
@@ -344,7 +356,7 @@ blocked by a results date); no BUY that loses more than the risk budget at its s
 BUY (an ADD included) of a name that is not above its 50-day average with a
 rising 200-day (OWN TREND; `chart-read.py` prints the reading; a row marked DIP-BUY TRACK is judged on the 200-day alone); no
 BUY of a leveraged long fund, no new stop more than 10% under its entry, and
-every held long more than 10% under its cost sold (or, for an ACTIVE or AGING
+no discretionary SELL of a held long that is losing money, still above its resting stop and inside the 10% cap (THE STOP IS THE EXIT; `--waive-sale=NOK` only when the user asks for the sale); every held long more than 10% under its cost sold (or, for an ACTIVE or AGING
 ADD, trimmed); the orders file agrees with the order rows, and a must-fill sale is priced under
 the market.
 

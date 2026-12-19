@@ -26,6 +26,9 @@ same every night, which is the point of having them in a script:
              (or trimmed, when the row says it is an ACTIVE or AGING ADD)
   lock       every held winner's row has a stop at or above its PROFIT LOCK level,
              unless the row sells it
+  adds       a BUY of a held name passes ADD TO HELD (add-check.py), and a name it
+             flags has a BUY or says "ADD blocked:"
+  ideas      at most two BUYs of new names from the report-idea screen
   orders     the orders file agrees with the rows, and a sale that must fill is
              priced to fill
 
@@ -53,6 +56,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import levels  # noqa: E402
 from marketdata import Closes, HEDGES, REPORTS, RISK_PER_POSITION, ROOT, UNDERLYING, api, load
+
+_adds = importlib.util.spec_from_file_location(
+    "add_check", os.path.join(os.path.dirname(os.path.abspath(__file__)), "add-check.py"))
+add_check = importlib.util.module_from_spec(_adds)
+_adds.loader.exec_module(add_check)
 
 _spec = importlib.util.spec_from_file_location(
     "chart_read", os.path.join(os.path.dirname(os.path.abspath(__file__)), "chart-read.py"))
@@ -240,6 +248,29 @@ def check_risk(recs, total):
     return bad
 
 
+# New names taken from the report-idea screen (report-ideas.py) in one run.
+MAX_REPORT_NAMES = 2
+
+
+def check_banned(recs, orders, banned):
+    """Tickers the user banned: never bought, by a row or by an order."""
+    names = {t for t, side, _, _ in order_rows(recs) if side == "BUY"}
+    names |= {o["ticker"] for o in orders if o.get("side") == "buy"}
+    return [f"{t}: BUY of a banned ticker ({banned[t]})" for t in sorted(names & set(banned))]
+
+
+def check_report_names(recs, held, screened):
+    names = sorted({t for t, side, _, _ in order_rows(recs) if side == "BUY" and t in screened and t not in held})
+    if len(names) > MAX_REPORT_NAMES:
+        return [f"{len(names)} new names from the report ideas ({', '.join(names)}): the limit is {MAX_REPORT_NAMES} a run"]
+    return []
+
+
+def screened_names():
+    data = load(os.path.join(ROOT, ".whatsapp", "report-bench.json"), {}) or {}
+    return {r["ticker"] for key in ("queue", "watchlist", "bench") for r in data.get(key, [])}
+
+
 def check_trend(recs, bars):
     """OWN TREND: every BUY order's name closed above its 50-day average and has a
     rising 200-day. `bars` is {ticker: {iso date: close}}; a name with no bars, or
@@ -320,14 +351,40 @@ def check_discipline(recs, positions, prices, orders=()):
     return bad
 
 
-def check_lock(recs, positions, bars, closed):
+def check_stop_exit(orders, positions, prices, resting=(), waived=()):
+    """THE STOP IS THE EXIT: no discretionary SELL of a held long that is losing money, still above
+    its resting stop and inside the 10% loss cap. Rule sales (stopTriggered or mustFill) go."""
+    bad = []
+    held = {p["ticker"]: p for p in positions}
+    stops = {}
+    for o in resting:
+        if o.get("side") == "sell" and o.get("type") == "stop" and o.get("stopPrice"):
+            stops[o["ticker"]] = max(stops.get(o["ticker"], 0), o["stopPrice"])
+    for o in orders:
+        t = o.get("ticker")
+        if o.get("side") != "sell" or o.get("type") == "stop" or o.get("stopTriggered") or o.get("mustFill"):
+            continue
+        p = held.get(t)
+        if not p or t in HEDGES or t in waived or not p.get("avg_cost"):
+            continue
+        cost = p["avg_cost"]
+        px = prices.get(t) or p.get("current_price")
+        if not px or px >= cost or px <= cost * (1 - MAX_LOSS) or px <= stops.get(t, 0):
+            continue
+        at = f", above its ${stops[t]:,.2f} stop" if t in stops else ""
+        bad.append(f"{t}: discretionary SELL of a long {100 * (1 - px / cost):.1f}% under its cost{at} and inside the "
+                   "10% cap; the stop is the exit (use --waive-sale only when the user asks for the sale)")
+    return bad
+
+
+def check_lock(recs, positions, bars, closed, waived=()):
     """PROFIT LOCK: `bars` is {ticker: [(date, high, low, close)]}."""
     bad = []
     rows = {r["ticker"]: r for r in recs}
     sold = {t for t, side, _, _ in order_rows(recs) if side == "SELL"}
     for p in positions:
         t = p["ticker"]
-        if t in HEDGES or t in sold or not p.get("shares"):
+        if t in HEDGES or t in sold or t in waived or not p.get("shares"):
             continue
         if not bars.get(t):
             if p.get("avg_cost"):
@@ -338,6 +395,20 @@ def check_lock(recs, positions, bars, closed):
         if lock and (not stop or stop < lock - 0.01):
             shown = f"${stop:,.2f}" if stop else "missing"
             bad.append(f"{t}: stop {shown} is under its PROFIT LOCK ${lock:,.2f}")
+    return bad
+
+
+def check_adds(recs, held, signals):
+    """ADD TO HELD: a BUY of a held name is one scripts/add-check.py allows, and
+    a name it flags has a BUY or says "ADD blocked:" and why."""
+    bad = []
+    rows = {r["ticker"]: r for r in recs}
+    bought = {t for t, side, _, _ in order_rows(recs) if side == "BUY"}
+    for t, (n, text) in signals.items():
+        if t in bought and not n:
+            bad.append(f"{t}: BUY of a held name ADD TO HELD blocks ({text})")
+        if n and t in held and t not in bought and "ADD blocked:" not in (rows.get(t) or {}).get("reasoning", ""):
+            bad.append(f"{t}: ADD TO HELD signals {n} sh and the row has no BUY and no 'ADD blocked:'")
     return bad
 
 
@@ -493,8 +564,16 @@ def main():
             ("trend", check_trend(recs, trend_bars(recs))),
             ("discipline", waive_price(check_discipline(recs, book.get("positions", []), prices, orders))),
             ("orders", check_orders(recs, orders, held, prices)),
+            ("stop-exit", check_stop_exit(orders, book.get("positions", []), prices, (book.get("orders") or {}).get("open", []),
+                                          {t.strip().upper() for a in sys.argv if a.startswith("--waive-sale=")
+                                           for t in a[13:].split(",") if t.strip()})),
             ("lock", check_lock(recs, book.get("positions", []), held_bars(book.get("positions", [])),
-                                (book.get("orders") or {}).get("closed", []))),
+                                (book.get("orders") or {}).get("closed", []),
+                                {t.strip().upper() for a in sys.argv if a.startswith("--waive-lock=")
+                                 for t in a[13:].split(",") if t.strip()})),
+            ("adds", check_adds(recs, held, add_check.signals(book))),
+            ("ideas", check_report_names(recs, held, screened_names())),
+            ("banned", check_banned(recs, orders, load(os.path.join(ROOT, "lib", "market", "banned.json"), {}))),
         ]
     else:
         notes = []

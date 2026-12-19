@@ -55,6 +55,26 @@ def opened_on(ticker, shares, closed):
     return None
 
 
+def filled_from(ticker, since, closed, rows):
+    """The first session the buy placed on `since` could have filled in: the
+    broker's fills carry no fill time, so the order's day is only the earliest.
+    An order placed after the close waits for the next session, and a limit fills
+    no earlier than the first bar whose low reaches it."""
+    fills = [o for o in closed if o["ticker"] == ticker and o["side"] == "buy"
+             and (o.get("filledQty") or 0) > 0 and o["createdAt"][:10] == since]
+    if not since or not fills or not fills[0].get("limitPrice"):
+        return since
+    o = fills[0]
+    after_close = o["createdAt"][11:13] >= "21"
+    for r in rows:
+        day = r[0].isoformat()
+        if day < since or (after_close and day == since):
+            continue
+        if r[2] <= o["limitPrice"]:
+            return day
+    return since
+
+
 def last_bought_on(ticker, shares, closed):
     """The day of the latest buy in today's position: where a winner's best
     close is counted from. An add moves the average cost, so a close made
@@ -78,7 +98,8 @@ def lock_for(position, rows, closed):
     cost = position.get("avg_cost")
     if not cost or len(rows) < 15:
         return None
-    since = last_bought_on(position["ticker"], position["shares"], closed)
+    since = filled_from(position["ticker"], last_bought_on(position["ticker"], position["shares"], closed),
+                        closed, rows)
     last = rows[-1][3]
     best = max([r[3] for r in rows if since and r[0].isoformat() >= since] or [last])
     return profit_lock(cost, best, last, atr14(rows))
@@ -191,6 +212,29 @@ def td_sequential(rows):
             else:
                 cd["deferred"] = True  # a "+": the 13 waits for the 13-vs-8 rule
     return (side, count), setups, cd
+
+
+def exhausted(rows):
+    """A completed Sell Setup 9 in the last four bars, a Sell Countdown 13 in
+    the last twelve, or one at 11 or more, on DAILY bars. Weekly counts were
+    dropped on 2026-12-19: on five years of 75 names, trend entries with a
+    weekly Sell 9 or 13 did better than the rest (profit factor 2.10 and 1.95
+    against 1.28), so the weekly block cut the strongest trends."""
+    for bars in (rows[-300:],):
+        if len(bars) < 20:
+            continue
+        _, setups, cd = td_sequential(bars)
+        if not setups or setups[-1]["side"] != "sell":
+            continue
+        n = len(bars) - 1
+        if n - setups[-1]["at"] < 4:
+            return True
+        if cd["done"] is not None:
+            if n - cd["done"] < 12:
+                return True
+        elif not cd["cancelled"] and cd["count"] >= 11:
+            return True
+    return False
 
 
 def fib_legs(weeks):

@@ -27,9 +27,11 @@ def load(name):
 
 
 publish = load("publish-check")
+adds = load("add-check")
 scorecard = load("scorecard")
 volatility = load("volatility")
 stop_check = load("stop-check")
+ideas = load("report-ideas")
 NY = zoneinfo.ZoneInfo("America/New_York")
 
 
@@ -44,6 +46,67 @@ def asked(**o):
     base = {"ticker": "MU", "side": "sell", "type": "limit", "qty": 2, "limitPrice": 953.19, "source": "order",
             "stopTriggered": False, "waitsFor": None}
     return {**base, **o}
+
+
+class ReportIdeas(unittest.TestCase):
+    ROW = ["JPM 24-11 Overweight"]
+
+    def test_a_list_only_name_scores_under_a_target(self):
+        self.assertEqual(ideas.support_score(self.ROW), 0)
+        self.assertEqual(ideas.support_score(["MS 02-12 Overweight $180"]), 2)
+
+    def test_a_verdict_holds_until_something_changes(self):
+        today = dt.date.today().isoformat()
+        wait = {"verdict": "WAIT", "date": today, "support": self.ROW, "above": 150}
+        self.assertIsNone(ideas.due(wait, self.ROW, 140))
+        self.assertEqual(ideas.due(wait, self.ROW, 151), "trigger fired")
+        self.assertEqual(ideas.due(wait, self.ROW + ["MS 02-12 Overweight $9"], 140), "new report support")
+        self.assertEqual(ideas.due(None, self.ROW, 140), "new")
+
+    def test_a_reject_out_of_the_window_is_archived(self):
+        v = {"A": {"verdict": "REJECT", "date": "2026-11-01"}, "B": {"verdict": "REJECT", "date": "2026-12-01"},
+             "C": {"verdict": "WAIT", "date": "2026-11-01"}}
+        kept, gone = ideas.retire(v, {"B": []}, "2026-12-19")
+        self.assertEqual(sorted(kept), ["B", "C"])  # a WAIT is never archived
+        self.assertEqual(gone, {"A": {"verdict": "REJECT", "date": "2026-11-01", "archivedOn": "2026-12-19"}})
+
+    def test_two_new_report_names_a_run(self):
+        recs = [{"ticker": t, "reasoning": "BUY 1 sh ≈ $100 — x"} for t in ("AAA", "BBB", "CCC")]
+        self.assertEqual(publish.check_report_names(recs[:2], {}, {"AAA", "BBB", "CCC"}), [])
+        self.assertEqual(len(publish.check_report_names(recs, {}, {"AAA", "BBB", "CCC"})), 1)
+
+
+class Adds(unittest.TestCase):
+    # 300 sessions rising a dime a day with a one-dollar range: in trend, ATR 1.
+    ROWS = [(dt.date(2025, 1, 1) + dt.timedelta(days=i), 100 + i / 10 + .5, 100 + i / 10 - .5, 100 + i / 10)
+            for i in range(300)]
+
+    def judge(self, cost, stop):
+        # The DeMark gate is replaced: a straight line always ends on a sell setup.
+        was, levels.exhausted = levels.exhausted, lambda rows: False
+        try:
+            return adds.judge({"ticker": "AAA", "shares": 10, "avg_cost": cost}, self.ROWS, stop, [], 100000)
+        finally:
+            levels.exhausted = was
+
+    def test_average_down_needs_two_atrs_of_room(self):
+        self.assertIn("AVERAGE-DOWN", self.judge(135, 127)[1])
+        self.assertEqual(self.judge(135, 128.5)[0], 0)
+
+    def test_a_winner_adds_on_a_new_high(self):
+        n, text = self.judge(110, 125)
+        self.assertTrue(n and "WINNER" in text)
+
+    def test_the_name_cap(self):
+        self.assertEqual(adds.judge({"ticker": "AAA", "shares": 10, "avg_cost": 110}, self.ROWS, 125, [], 8000)[0], 0)
+
+    def test_publish_wants_a_row_for_a_signal(self):
+        signals = {"AAA": (3, "x"), "BBB": (0, "trend")}
+        held = {"AAA": 1, "BBB": 1}
+        buy = [{"ticker": "BBB", "reasoning": "BUY 1 sh ≈ $100 — x"}]
+        self.assertEqual(len(publish.check_adds(buy, held, signals)), 2)
+        said = [{"ticker": "AAA", "reasoning": "HOLD 1 sh = $100 — ADD blocked: theme cap"}]
+        self.assertEqual(publish.check_adds(said, held, signals), [])
 
 
 class Clock(unittest.TestCase):
@@ -289,6 +352,23 @@ class PublishChecks(unittest.TestCase):
         self.assertEqual(len(tight), 2)  # the row's stop and the order's attached stop
         self.assertIn("not the 90% floor", tight[0])
         self.assertEqual(len(publish.check_discipline([dip("$90.00")], [], {}, order(None))), 1)  # no attached stop
+
+    def test_stop_is_the_exit(self):
+        pos = [{"ticker": "CRWD", "avg_cost": 245.47, "current_price": 236.1},
+               {"ticker": "WIN", "avg_cost": 100.0, "current_price": 120.0},
+               {"ticker": "DEEP", "avg_cost": 100.0, "current_price": 85.0}]
+        rest = [{"ticker": "CRWD", "side": "sell", "type": "stop", "stopPrice": 220.92}]
+        sale = lambda t, **kw: {"ticker": t, "side": "sell", "type": "limit", **kw}  # noqa: E731
+        bad = publish.check_stop_exit([sale("CRWD")], pos, {"CRWD": 236.1}, rest)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("the stop is the exit", bad[0])
+        # Rule sales, a waiver, a winner, a name past the loss cap and a stop order itself all pass.
+        self.assertEqual(publish.check_stop_exit([sale("CRWD", stopTriggered=True)], pos, {}, rest), [])
+        self.assertEqual(publish.check_stop_exit([sale("CRWD", mustFill=True)], pos, {}, rest), [])
+        self.assertEqual(publish.check_stop_exit([sale("CRWD")], pos, {}, rest, {"CRWD"}), [])
+        self.assertEqual(publish.check_stop_exit([sale("WIN")], pos, {}, []), [])
+        self.assertEqual(publish.check_stop_exit([sale("DEEP")], pos, {}, []), [])
+        self.assertEqual(publish.check_stop_exit([{"ticker": "CRWD", "side": "sell", "type": "stop"}], pos, {}, rest), [])
 
     def test_orders_file(self):
         recs = [self.rec(ticker="LRCX", action="SELL", entryPrice="$301.11", reasoning="SELL 6 sh ≈ $1,807 — funding leg")]

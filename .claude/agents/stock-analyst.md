@@ -82,10 +82,7 @@ shell bridge.
    The result is too large to return inline and is saved to a file. Read that
    file in a few big sequential chunks, **all issued in one turn** — a dozen
    small greps each re-send your whole context.
-   Report and PDF ideas are screened for you in
-   `.whatsapp/reports/TODAY.ideas.md` (WATCHLIST and BENCH): its passing names
-   join the report's watchlist even with no chat evidence or near trigger.
-   They never go on the ADD ledger, and a BUY still needs the full read.
+   Report and PDF ideas are screened for you: see REPORT-IDEA QUEUE below.
 3. Write the report: 📊 market summary → 🔍 per-ticker (what was said,
    sentiment, argument strength, sources) → 💡 recommendations with action,
    confidence 0-100, entry, target, stop, rationale. The caller names the
@@ -197,6 +194,39 @@ produced nothing. So:
 - **Own chart reads are a separate, bounded budget** (next section): they do
   not count toward the three further lookups. Take them before you write the
   recommendations, in one script call, so the calls can use them.
+
+## ADDS TO HELD NAMES [the user's rule, 2026-12-11]
+
+`.whatsapp/reports/TODAY.adds.md` gives every held long its add or its one
+blocker, by the playbook's ADD TO HELD. A name with a share count is a BUY row
+("BUY n sh … — ADD, WINNER:" or "— ADD, AVERAGE-DOWN:") with its order, no
+attached stop, and the resting stop's quantity raised in the Stops table; or its
+HOLD row says "ADD blocked:" and which cap, rule or cash stops it. Never BUY a
+held name the table blocks: the publish check fails it.
+
+## REPORT-IDEA QUEUE [the user's rule, 2026-12-02]
+
+`.whatsapp/reports/TODAY.ideas.md` lists, under READY, at most six report ideas.
+Answer every one, every run. Their chart reads are on top of the six below.
+
+- Read each in full: `chart-read.py`, frame, named Fibonacci level, DeMark,
+  room against risk, results date, strength against its sector, and the news
+  for a dip buy. Technicals decide and re-order them: take the best chart
+  first, whatever order the script gave.
+- Verdict, one of: **BUY** (shares, limit, stop; every playbook entry rule
+  applies), **WAIT** (one price or date trigger), **REJECT** (the reason).
+- Record each: `python3 scripts/report-ideas.py verdict TICKER WAIT --reason
+  "…" --above 150` (`--below`, `--after YYYY-MM-DD`; BUY and REJECT need only
+  the reason).
+- At most **2** new names from report ideas are BUYs in one run; a third waits.
+  Size 5% of the book at most, 0.75% risk, within the sector and theme caps and
+  the buying power left after working orders. There is **no cash floor**, and
+  nothing is bought just to use cash: a queue of six rejects is a fine answer.
+- A name that appears only on a house list (no target) may be a BUY; it ranks
+  after an equal chart with a price target.
+- The report shows the six in one table (name, verdict, trigger or order, one
+  line why). The rest of the WATCHLIST and BENCH is not listed. None of these
+  names ever goes on the ADD ledger.
 
 ## When the chart leg is missing, read the chart yourself
 
