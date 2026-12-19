@@ -24,8 +24,15 @@ The broker's fills and the reports' share counts are not split-adjusted and
 Yahoo's closes are, so both are restated in today's shares before comparing.
 
 `--review` adds the rule review: what the stops, sales, buys and hedges that
-actually filled in the last 90 days made or lost, in dollars. It is the
-evidence a change to the playbook has to stand on.
+actually filled in the last 90 days made or lost, in dollars, and what each
+made over SPY on the same days. It is the evidence a change to the playbook
+has to stand on.
+
+The book against SPY: the goal of the whole system is to beat the S&P 500.
+Each pair of consecutive book snapshots is priced as if the earlier book had
+been held unchanged to the later one (cash earning its yield), and the pairs
+are chained. Deposits and withdrawals drop out that way; trades between two
+snapshots are missed, so read it as the return of the book the reports left.
 """
 import datetime as dt
 import glob
@@ -266,8 +273,10 @@ def main():
         for r in stale:
             print(f"{r['t']}|{r['n']}|{r['date']}|{r['ret']:+.1f}%|{r['conf']}")
 
+    book_vs_spy(closes, spy)
+
     if REVIEW:
-        review(fills, closes, smh)
+        review(fills, closes, smh, spy)
     closes.save()
 
     if closes.failed:
@@ -275,7 +284,67 @@ def main():
               + (" — Yahoo is rate-limiting; run again later, priced tickers are cached." if closes.blocked else ""))
 
 
-def review(fills, closes, smh):
+def snapshots():
+    """Every book snapshot of the window: (date, cash, {ticker: market value})."""
+    since = (dt.date.today() - dt.timedelta(days=DAYS)).isoformat()
+    out = []
+    for f in sorted(glob.glob(os.path.join(REPORTS, "*.portfolio.json"))):
+        date = os.path.basename(f)[:10]
+        data = read_json(f, {}) or {}
+        if date >= since and "cash_balance" in data:
+            out.append((date, data["cash_balance"] or 0.0,
+                        {p["ticker"]: p.get("market_value") or 0.0 for p in data.get("positions", [])}))
+    return out
+
+
+def book_vs_spy(closes, spy):
+    """The book's return between snapshots against SPY's, same days, two ways:
+    the account's value (true when no money came in or out) and the book each
+    snapshot held, priced unchanged to the next (blind to deposits, but also
+    to what trading in between cost or made)."""
+    snaps = snapshots()
+    # Two snapshots of one day (a re-run): the later one.
+    snaps = [s for s, nxt in zip(snaps, snaps[1:] + [None]) if not nxt or nxt[0] != s[0]]
+    if len(snaps) < 2 or not spy:
+        return
+    value = lambda snap: snap[1] + sum(snap[2].values())
+    # The snapshot carries the closes of its own date (a weekend one, Friday's).
+    held_g, acct_g, bench, months, flat = 1.0, 1.0, 1.0, {}, set()
+    for (a, cash, held), nxt in zip(snaps, snaps[1:]):
+        b = nxt[0]
+        equity = cash + sum(held.values())
+        if equity <= 0:
+            continue
+        days = (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
+        later = cash * (1 + CASH_APR * days / 365)
+        for t, amount in held.items():
+            bars = closes.of(t)
+            x, y = close_on(bars, a), close_on(bars, b)
+            if x and y:
+                later += amount * y / x
+            else:
+                later += amount
+                flat.add(t)
+        g, acct, s = later / equity, value(nxt) / equity, close_on(spy, b) / close_on(spy, a)
+        held_g, acct_g, bench = held_g * g, acct_g * acct, bench * s
+        m = months.setdefault(b[:7], [1.0, 1.0, 1.0])
+        m[0], m[1], m[2] = m[0] * acct, m[1] * g, m[2] * s
+    print(f"\n### The book against SPY ({snaps[0][0]} to {snaps[-1][0]})")
+    print("The target: the book has to beat SPY, not cash. Account: what its value did "
+          "(a deposit or withdrawal shows up here as a gain or loss). Book held: each "
+          "snapshot's positions held to the next one; the gap to the account is what "
+          "trading in between cost or made.\n")
+    print("Month|Account|Book held|SPY|Account over SPY")
+    print("---|---|---|---|---")
+    for m, (acct, g, s) in months.items():
+        print(f"{m}|{100 * (acct - 1):+.1f}%|{100 * (g - 1):+.1f}%|{100 * (s - 1):+.1f}%|{100 * (acct - s):+.1f} pts")
+    print(f"**All**|**{100 * (acct_g - 1):+.1f}%**|**{100 * (held_g - 1):+.1f}%**|**{100 * (bench - 1):+.1f}%**|"
+          f"**{100 * (acct_g - bench):+.1f} pts**")
+    if flat:
+        print(f"\nNo closes for {', '.join(sorted(flat))}: held flat in those periods.")
+
+
+def review(fills, closes, smh, spy):
     """What the trades that filled have made or lost, by the rule behind them."""
     since = (dt.date.today() - dt.timedelta(days=REVIEW_DAYS)).isoformat()
     window = [o for o in fills if o["createdAt"][:10] >= since and o.get("filledAvgPrice")]
@@ -292,17 +361,20 @@ def review(fills, closes, smh):
         move = px / o["filledAvgPrice"] - 1
         day = o["createdAt"][:10]
         bench = pct(close_on(smh, day), last(smh)) / 100 if smh and close_on(smh, day) else 0.0
+        market = pct(close_on(spy, day), last(spy)) / 100 if spy and close_on(spy, day) else 0.0
         if o["ticker"] in HEDGES:
             if o["side"] == "buy":
-                groups["Hedges bought"].append((o, amount * move - amount * 2 * COMMISSION_PC, move, bench))
+                groups["Hedges bought"].append((o, amount * move - amount * 2 * COMMISSION_PC, move, bench, amount * (move - market)))
         elif o["side"] == "buy":
-            groups["Buys"].append((o, amount * move - amount * 2 * COMMISSION_PC, move, bench))
+            # Over SPY: what the buy made beyond the same dollars in SPY.
+            groups["Buys"].append((o, amount * move - amount * 2 * COMMISSION_PC, move, bench, amount * (move - market)))
         else:
             name = "Stops that fired" if "stop" in o["type"] else "Other sales"
-            # A sale is worth what the price fell after it, less its commission.
-            groups[name].append((o, -amount * move - amount * COMMISSION_PC, move, bench))
-    print("Rule|Fills|$ traded|Result after commissions|Went its way|What it means")
-    print("---|---|---|---|---|---")
+            # A sale is worth what the price fell after it, less its commission;
+            # over SPY, what the name did against SPY after it was sold.
+            groups[name].append((o, -amount * move - amount * COMMISSION_PC, move, bench, amount * (market - move)))
+    print("Rule|Fills|$ traded|Result after commissions|Over SPY, same days|Went its way|What it means")
+    print("---|---|---|---|---|---|---")
     meaning = {
         "Stops that fired": "positive: the stops got out before more damage; negative: they sold before a recovery",
         "Other sales": "positive: trims and exits were sold higher than today",
@@ -314,12 +386,14 @@ def review(fills, closes, smh):
             continue
         traded = sum(o["filledQty"] * o["filledAvgPrice"] for o, *_ in rows)
         result = sum(r for _, r, *_ in rows)
+        over = sum(row[4] for row in rows)
         won = sum(1 for _, r, *_ in rows if r > 0)
-        print(f"{name}|{len(rows)}|${traded:,.0f}|{result:+,.0f} $ ({100 * result / traded:+.1f}%)|{won} of {len(rows)}|{meaning[name]}")
+        print(f"{name}|{len(rows)}|${traded:,.0f}|{result:+,.0f} $ ({100 * result / traded:+.1f}%)|"
+              f"{over:+,.0f} $|{won} of {len(rows)}|{meaning[name]}")
     print("\nSent|Fill|Price now|Since|SMH same days|Result")
     print("---|---|---|---|---|---")
     for name, rows in groups.items():
-        for o, result, move, bench in rows:
+        for o, result, move, bench, _ in rows:
             print(f"{o['createdAt'][:10]}|{o['side'].upper()} {o['filledQty']:g} {o['ticker']} at ${o['filledAvgPrice']:,.2f}"
                   f"{' (stop)' if 'stop' in o['type'] else ''}{' (split-adjusted)' if 'split' in o else ''}|${last(closes.of(o['ticker'])):,.2f}|{100 * move:+.1f}%|"
                   f"{100 * bench:+.1f}%|{result:+,.0f} $")
