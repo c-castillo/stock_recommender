@@ -21,7 +21,7 @@ import re
 import sys
 from zoneinfo import ZoneInfo
 
-from marketdata import COMMISSION_PC, HEDGES, REPORTS, api, load, report_files
+from marketdata import COMMISSION_PC, OUTSIDE_RULES, REPORTS, api, load, report_files
 
 WAITS = re.compile(r"(BUY|SELL)\s+([\d.]+)\s+([A-Z.]+)", re.I)
 STOPS = ("stop", "stop_limit", "trailing_stop")
@@ -134,7 +134,7 @@ def broker_checks(open_orders, positions):
         elif q > have + 1e-6:
             notes.append(f"{t}: open sells total {q:g} sh against {have:g} held: once one fills the other is for too many")
     stopped = {o["ticker"] for o in open_orders if o["side"] == "sell" and o["type"] in STOPS}
-    bare = [t for t in held if t not in HEDGES and t not in stopped]
+    bare = [t for t in held if t not in OUTSIDE_RULES and t not in stopped]
     if bare:
         notes.append("no stop resting: " + ", ".join(sorted(bare)))
     return notes

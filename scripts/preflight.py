@@ -295,6 +295,10 @@ def main():
     res = run("report-ideas.py", to=OUT("ideas.md"))
     if res.returncode != 0:
         missing.append(f"report ideas ({(res.stderr or res.stdout).strip()[-120:]})")
+    # THE SPY CORE and THE MARKET GATE: the gate's state and the core's order.
+    res = run("core.py", to=OUT("core.md"))
+    if res.returncode != 0:
+        missing.append(f"core ({(res.stderr or res.stdout).strip()[-120:]})")
     # ADD TO HELD: each held long's add, or its one blocker.
     res = run("add-check.py", to=OUT("adds.md"))
     if res.returncode != 0:
@@ -303,7 +307,7 @@ def main():
     res = run("events.py", *tickers, to=OUT("events.md"))
     if res.returncode != 0:
         missing.append(f"events ({(res.stderr or res.stdout).strip()[-120:]})")
-    say("Written: " + ", ".join(k for k in ("orders-status.md", "scorecard.md", "events.md", "ideas.md", "bench-archive.md", "adds.md") if os.path.exists(OUT(k))))
+    say("Written: " + ", ".join(k for k in ("orders-status.md", "scorecard.md", "events.md", "ideas.md", "bench-archive.md", "adds.md", "core.md") if os.path.exists(OUT(k))))
     if missing:
         say("Missing: " + "; ".join(missing))
 
@@ -333,6 +337,10 @@ def main():
         say("A stop that waits for a daily close was decided on that close; a pre-market print decides nothing.")
     if phase(now) == "open":
         say("The market is open: a stop that waits for a close cannot be decided in this run.")
+    gate = next((l for l in open(OUT("core.md")).read().splitlines() if l.startswith("MARKET GATE")), None) \
+        if os.path.exists(OUT("core.md")) else None
+    if gate:
+        say(gate)
     say(f"Run record: {OUT('run.json')}")
 
 

@@ -468,5 +468,70 @@ class LevelsTests(unittest.TestCase):
         self.assertLess(setups[0]["risk"], min(r[2] for r in down[: setups[0]["at"] + 1]))
 
 
+class CoreAndGate(unittest.TestCase):
+    rec = PublishChecks.rec
+    on = {"on": True, "close": 727.39, "sma200": 735.88, "date": "2026-12-18"}
+    resting = [{"id": "w1", "ticker": "WDC", "side": "buy", "type": "limit", "qty": 4, "limitPrice": 347.8},
+               {"id": "s1", "ticker": "SNOW", "side": "sell", "type": "stop", "qty": 5, "stopPrice": 261.36}]
+
+    def test_the_gate_blocks_buys_but_the_core_and_hedges(self):
+        buy = self.rec()
+        core = self.rec(ticker=marketdata.CORE, reasoning="BUY 40 sh ≈ $3,422 — CORE: idle money")
+        hedge = self.rec(ticker="SH", reasoning="BUY 10 sh ≈ $400 — hedge")
+        cancel = [{"ticker": "WDC", "side": "buy", "type": "cancel", "orderId": "w1"}]
+        self.assertEqual(publish.check_gate([core, hedge], cancel, self.on, self.resting), [])
+        self.assertTrue(any(b.startswith("MRVL: BUY while") for b in publish.check_gate([buy], cancel, self.on, self.resting)))
+        self.assertTrue(any(b.startswith("WDC: resting BUY") for b in publish.check_gate([core], [], self.on, self.resting)))
+        self.assertEqual(publish.check_gate([buy], [], {**self.on, "on": False}, self.resting), [])
+
+    def test_idle_money_goes_into_the_core(self):
+        total, price = 29000.0, 85.55
+        self.assertEqual(len(publish.check_core([], [], 3900.0, total, price)), 1)  # 13% idle
+        core = self.rec(ticker=marketdata.CORE, entryPrice="$85.55", reasoning="BUY 42 sh ≈ $3,593 — CORE")
+        self.assertEqual(publish.check_core([core], [], 3900.0, total, price), [])
+        # A cancelled resting buy frees its money: it has to go into the core too.
+        cancel = [{"ticker": "WDC", "side": "buy", "type": "cancel", "orderId": "w1"}]
+        self.assertEqual(len(publish.check_core([core], cancel, 3900.0, total, price, self.resting)), 0)
+        self.assertEqual(len(publish.check_core([], cancel, 1000.0, total, price, self.resting)), 1)
+
+    def test_a_cancel_frees_buying_power_and_needs_an_id(self):
+        core = self.rec(ticker=marketdata.CORE, entryPrice="$85.55", reasoning="BUY 20 sh ≈ $1,711 — CORE")
+        cancel = [{"ticker": "WDC", "side": "buy", "type": "cancel", "orderId": "w1"}]
+        self.assertEqual(publish.check_book([core], {}, 500.0, cancel, self.resting), [])
+        self.assertEqual(len(publish.check_book([core], {}, 500.0)), 1)
+        orders_ = [{"ticker": marketdata.CORE, "side": "buy", "type": "limit", "qty": 20, "limitPrice": 85.98}]
+        self.assertEqual(publish.check_orders([core], orders_ + cancel, {}, {}), [])
+        self.assertEqual(len(publish.check_orders([core], orders_ + [{**cancel[0], "orderId": None}], {}, {})), 1)
+
+    def test_the_core_is_outside_the_position_rules(self):
+        pos = [{"ticker": marketdata.CORE, "shares": 40, "avg_cost": 100.0, "current_price": 85.0}]
+        self.assertEqual(publish.check_discipline([], pos, {marketdata.CORE: 85.0}), [])  # 15% down, no sale needed
+        sale = [{"ticker": marketdata.CORE, "side": "sell", "type": "limit", "qty": 5, "limitPrice": 95.0}]
+        pos[0]["current_price"] = 95.0
+        self.assertEqual(publish.check_stop_exit(sale, pos, {marketdata.CORE: 95.0}), [])
+
+    def test_the_gate_blocks_an_add(self):
+        adds = load("add-check")
+        book = {"positions": [{"ticker": "MU", "shares": 5, "avg_cost": 100.0}], "orders": {"open": [], "closed": []},
+                "cash_balance": 1000.0}
+        orig = adds.judge
+        adds.judge = lambda *a, **k: (3, "WINNER: 3 sh")
+        adds.closed_bars = lambda t, now=None: []
+        try:
+            n, text = adds.signals(book, self.on)["MU"]
+            self.assertEqual(n, 0)
+            self.assertTrue(text.startswith("MARKET GATE"))
+            self.assertEqual(adds.signals(book, {**self.on, "on": False})["MU"][0], 3)
+        finally:
+            adds.judge = orig
+
+    def test_core_plan(self):
+        core = load("core")
+        book = {"positions": [{"ticker": "MU", "market_value": 20000.0}], "cash_balance": 10000.0, "buying_power": 6000.0}
+        idle, n = core.plan(book, 85.55)
+        self.assertAlmostEqual(idle, 5700.0)
+        self.assertEqual(n, 66)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -31,6 +31,11 @@ same every night, which is the point of having them in a script:
   ideas      at most two BUYs of new names from the report-idea screen
   orders     the orders file agrees with the rows, and a sale that must fill is
              priced to fill
+  gate       while SPY closes at or under its 200-day (THE MARKET GATE) no BUY of
+             anything but the SPY core and hedges, and every resting BUY limit of
+             another name is in the orders file as a cancel
+  core       the money this report's orders leave idle is not over 5% of the book
+             plus one share of the core: it goes into the core (THE SPY CORE)
 
 Options:
   --waive=NOK,SMCI  the user chose to sell these into their results: their earnings
@@ -55,12 +60,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import levels  # noqa: E402
-from marketdata import Closes, HEDGES, REPORTS, RISK_PER_POSITION, ROOT, UNDERLYING, api, load
+from marketdata import CORE, CORE_BUFFER, Closes, HEDGES, OUTSIDE_RULES, REPORTS, RISK_PER_POSITION, ROOT, UNDERLYING, api, load
 
 _adds = importlib.util.spec_from_file_location(
     "add_check", os.path.join(os.path.dirname(os.path.abspath(__file__)), "add-check.py"))
 add_check = importlib.util.module_from_spec(_adds)
 _adds.loader.exec_module(add_check)
+import core  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "chart_read", os.path.join(os.path.dirname(os.path.abspath(__file__)), "chart-read.py"))
@@ -72,7 +78,9 @@ MONEY = re.compile(r"\$\s*([\d,]+(?:\.\d+)?)")
 # An order row may lead with "Not held — " (a buy of a new name); the order follows it.
 ORDER = re.compile(r"^(?:Not held\s*[—-]\s*)?(BUY|SELL)\s+([\d,.]+)\s*sh\s*[≈=~]\s*\$\s*([\d,]+(?:\.\d+)?)")
 ETFS = {"SMH", "SOXX", "SPY", "QQQ", "IGV", "GLD", "SLV", "TLT", "XLK", "XLC", "XLY", "XLF", "XLE", "XLI",
-        "XLB", "XLU", "XLP", "XLV", "XLRE", "IBIT", "EWY", "UUP", "KORU", "RSP"}
+        "XLB", "XLU", "XLP", "XLV", "XLRE", "IBIT", "EWY", "UUP", "KORU", "RSP", CORE}
+# THE SPY CORE: idle money over this share of the book (plus one share) is not left in cash.
+CORE_IDLE_MAX = 0.05
 # A sale the rules require is priced under the last price so that it fills.
 MUST_FILL_DISCOUNT = 0.005
 # LOSS DISCIPLINE in the playbook: the most a long may lose from its cost.
@@ -150,12 +158,21 @@ def order_rows(recs):
     return out
 
 
-def check_book(recs, held, power):
+def freed_by_cancels(orders, resting):
+    """What the broker holds back for the resting buys this report cancels."""
+    cancelled = {o.get("orderId") for o in orders if o.get("type") == "cancel"}
+    return sum((o.get("qty") or 0) * (o.get("limitPrice") or 0) for o in resting
+               if o.get("side") == "buy" and o.get("id") in cancelled)
+
+
+def check_book(recs, held, power, orders=(), resting=()):
     bad = []
     rows = order_rows(recs)
     for t, side, shares, _ in rows:
         if side == "SELL" and shares > held.get(t, 0) + 1e-6:
             bad.append(f"{t}: SELL {shares:g} sh but {held.get(t, 0):g} are held")
+    if power is not None:
+        power += freed_by_cancels(orders, resting)
     sold = sum(s * (e or 0) for _, side, s, e in rows if side == "SELL")
     bought = sum(s * (e or 0) for _, side, s, e in rows if side == "BUY")
     if power is not None and bought > power + sold + 1:
@@ -236,7 +253,7 @@ def check_risk(recs, total):
     budget = total * RISK_PER_POSITION
     for r in recs:
         m = ORDER.match(r.get("reasoning") or "")
-        if not m or m.group(1) != "BUY" or r["ticker"] in HEDGES:
+        if not m or m.group(1) != "BUY" or r["ticker"] in OUTSIDE_RULES:
             continue
         shares, entry, stop = float(m.group(2).replace(",", "")), first_money(r.get("entryPrice")), first_money(r.get("stopLoss"))
         if not entry or not stop:
@@ -281,7 +298,7 @@ def check_trend(recs, bars):
     for r in recs:
         m = ORDER.match(r.get("reasoning") or "")
         t = r["ticker"]
-        if not m or m.group(1) != "BUY" or t in HEDGES:
+        if not m or m.group(1) != "BUY" or t in OUTSIDE_RULES:
             continue
         b = bars.get(t) or {}
         c = [b[d] for d in sorted(b)]
@@ -312,7 +329,7 @@ def check_discipline(recs, positions, prices, orders=()):
     cost = {p["ticker"]: p.get("avg_cost") for p in positions}
     for o in orders:
         c = cost.get(o["ticker"])
-        if o["side"] == "sell" and o.get("type") == "stop" and o.get("stopPrice") and c and o["ticker"] not in HEDGES \
+        if o["side"] == "sell" and o.get("type") == "stop" and o.get("stopPrice") and c and o["ticker"] not in OUTSIDE_RULES \
                 and o["stopPrice"] < c * (1 - MAX_LOSS) - 0.01 and (prices.get(o["ticker"]) or 0) > c * (1 - MAX_LOSS):
             bad.append(f"{o['ticker']}: the ${o['stopPrice']:,.2f} stop is under 90% of the ${c:,.2f} cost (${c * (1 - MAX_LOSS):,.2f})")
     rows = order_rows(recs)
@@ -323,7 +340,7 @@ def check_discipline(recs, positions, prices, orders=()):
         if r["ticker"] in LEVERAGED_LONG:
             bad.append(f"{r['ticker']}: BUY of a leveraged long fund")
         entry, stop = first_money(r.get("entryPrice")), first_money(r.get("stopLoss"))
-        if r["ticker"] not in HEDGES and entry and stop and stop < entry * (1 - MAX_LOSS) - 0.01:
+        if r["ticker"] not in OUTSIDE_RULES and entry and stop and stop < entry * (1 - MAX_LOSS) - 0.01:
             bad.append(f"{r['ticker']}: stop ${stop:,.2f} is {100 * (1 - stop / entry):.1f}% under the entry; the cap is 10%")
         if "DIP-BUY TRACK" in (r.get("reasoning") or "") and entry:
             # The dip-buy track's stop is the loss floor: 90% of the entry, not a tighter level stop.
@@ -343,7 +360,7 @@ def check_discipline(recs, positions, prices, orders=()):
     for p in positions:
         t, cost = p["ticker"], p.get("avg_cost")
         px = prices.get(t) or p.get("current_price")
-        if t in HEDGES or not cost or not px or px >= cost * (1 - MAX_LOSS) or t in sold:
+        if t in OUTSIDE_RULES or not cost or not px or px >= cost * (1 - MAX_LOSS) or t in sold:
             continue
         if re.search(r"\b(ACTIVE|AGING) ADD\b", reason.get(t, "")):
             continue
@@ -365,7 +382,7 @@ def check_stop_exit(orders, positions, prices, resting=(), waived=()):
         if o.get("side") != "sell" or o.get("type") == "stop" or o.get("stopTriggered") or o.get("mustFill"):
             continue
         p = held.get(t)
-        if not p or t in HEDGES or t in waived or not p.get("avg_cost"):
+        if not p or t in OUTSIDE_RULES or t in waived or not p.get("avg_cost"):
             continue
         cost = p["avg_cost"]
         px = prices.get(t) or p.get("current_price")
@@ -384,7 +401,7 @@ def check_lock(recs, positions, bars, closed, waived=()):
     sold = {t for t, side, _, _ in order_rows(recs) if side == "SELL"}
     for p in positions:
         t = p["ticker"]
-        if t in HEDGES or t in sold or t in waived or not p.get("shares"):
+        if t in OUTSIDE_RULES or t in sold or t in waived or not p.get("shares"):
             continue
         if not bars.get(t):
             if p.get("avg_cost"):
@@ -415,7 +432,7 @@ def check_adds(recs, held, signals):
 def held_bars(positions):
     out = {}
     for p in positions:
-        if p["ticker"] not in HEDGES:
+        if p["ticker"] not in OUTSIDE_RULES:
             try:
                 out[p["ticker"]] = chart_read.bars(p["ticker"], "1d")
             except Exception as e:
@@ -423,10 +440,44 @@ def held_bars(positions):
     return out
 
 
+def check_gate(recs, orders, gate, resting=()):
+    """THE MARKET GATE: while SPY closes at or under its 200-day, nothing is
+    bought but the core and hedges, and resting buys of other names go."""
+    if not gate or not gate["on"]:
+        return []
+    why = f"SPY ${gate['close']:,.2f} is under its 200-day ${gate['sma200']:,.2f} (THE MARKET GATE)"
+    bad = [f"{t}: BUY while {why}" for t, side, _, _ in order_rows(recs) if side == "BUY" and t not in OUTSIDE_RULES]
+    bad += [f"{o['ticker']}: buy order while {why}" for o in orders
+            if o.get("side") == "buy" and o.get("type") != "cancel" and o["ticker"] not in OUTSIDE_RULES
+            and not any(b.startswith(o["ticker"] + ":") for b in bad)]
+    cancelled = {o.get("orderId") for o in orders if o.get("type") == "cancel"}
+    for o in resting:
+        if o.get("side") == "buy" and o["ticker"] not in OUTSIDE_RULES and o.get("id") not in cancelled:
+            bad.append(f"{o['ticker']}: resting BUY {o.get('qty') or 0:g} at ${o.get('limitPrice') or 0:,.2f} is not cancelled "
+                       f"while {why}; add {{\"type\": \"cancel\", \"orderId\": \"{o.get('id')}\"}}")
+    return bad
+
+
+def check_core(recs, orders, power, total, price, resting=()):
+    """THE SPY CORE: what this report leaves idle goes into the core."""
+    if power is None or not total or not price:
+        return []
+    rows = order_rows(recs)
+    sold = sum(s * (e or 0) for _, side, s, e in rows if side == "SELL")
+    bought = sum(s * (e or 0) for _, side, s, e in rows if side == "BUY")
+    # A resting buy the report cancels frees what the broker held back for it.
+    freed = freed_by_cancels(orders, resting)
+    idle = power + sold + freed - bought - CORE_BUFFER * total
+    if idle > CORE_IDLE_MAX * total + price:
+        return [f"${idle:,.0f} left idle ({100 * idle / total:.1f}% of the book): BUY {int(idle // price)} sh {CORE} "
+                f"(THE SPY CORE; scripts/core.py)"]
+    return []
+
+
 def check_orders(recs, orders, held, prices):
     bad = []
     rows = {(t, side.lower()): s for t, side, s, _ in order_rows(recs)}
-    listed = {(o["ticker"], o["side"]): o for o in orders if o.get("source") != "stop"}
+    listed = {(o["ticker"], o["side"]): o for o in orders if o.get("source") != "stop" and o.get("type") != "cancel"}
     for key, shares in rows.items():
         o = listed.get(key)
         if not o:
@@ -438,6 +489,10 @@ def check_orders(recs, orders, held, prices):
             bad.append(f"{key[1].upper()} {key[0]} is in the orders file but is not an order row of the report")
     sells = {}
     for o in orders:
+        if o.get("type") == "cancel":
+            if not o.get("orderId"):
+                bad.append(f"{o['ticker']}: a cancel with no orderId (the broker's id of the resting order)")
+            continue
         # Every order goes to Zesty through the connector, which has no buy-stop
         # and no way to hold a condition watched at the open.
         if o["side"] == "buy" and o.get("type") != "limit":
@@ -494,7 +549,7 @@ def reprice(date, data, orders):
 
 def trend_bars(recs):
     """Two years of closes for each name a BUY order asks for."""
-    want = sorted({r["ticker"] for r in recs if r["ticker"] not in HEDGES
+    want = sorted({r["ticker"] for r in recs if r["ticker"] not in OUTSIDE_RULES
                    and (ORDER.match(r.get("reasoning") or "") or [None, None])[1] == "BUY"})
     if not want:
         return {}
@@ -544,6 +599,17 @@ def main():
                 calendar = None
         earn, notes = check_earnings([r for r in recs if r["ticker"] not in ETFS | HEDGES], held, calendar,
                                      dt.date.today(), orders)
+        resting = (book.get("orders") or {}).get("open", [])
+        try:
+            gate = core.gate()
+        except Exception as e:
+            gate = None
+            notes.append(f"market gate not read ({e}): judge it from scripts/core.py")
+        try:
+            bars = Closes().of(CORE)
+            core_price = bars[max(bars)] if bars else None
+        except Exception:
+            core_price = None
         waived = {t.strip().upper() for a in sys.argv if a.startswith("--waive=") for t in a[8:].split(",") if t.strip()}
         notes += [f"WAIVED by the user: {b}" for b in earn if b.split(":")[0] in waived]
         earn = [b for b in earn if b.split(":")[0] not in waived]
@@ -558,7 +624,7 @@ def main():
         results += [
             ("prices", waive_price(check_prices(recs, held, prices))),
             ("amounts", waive_price(check_amounts(recs))),
-            ("book", check_book(recs, held, power)),
+            ("book", check_book(recs, held, power, orders, resting)),
             ("earnings", earn),
             ("risk", check_risk(recs, total)),
             ("trend", check_trend(recs, trend_bars(recs))),
@@ -574,6 +640,8 @@ def main():
             ("adds", check_adds(recs, held, add_check.signals(book))),
             ("ideas", check_report_names(recs, held, screened_names())),
             ("banned", check_banned(recs, orders, load(os.path.join(ROOT, "lib", "market", "banned.json"), {}))),
+            ("gate", check_gate(recs, orders, gate, resting)),
+            ("core", check_core(recs, orders, power, total, prices.get(CORE) or core_price, resting)),
         ]
     else:
         notes = []

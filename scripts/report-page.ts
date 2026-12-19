@@ -98,6 +98,8 @@ interface BrokerOrder {
   mustFill?: boolean;
   condition?: string | null;
   waitsFor?: string | null;
+  orderId?: string | null;
+  why?: string | null;
 }
 
 const ordersPath = join(DIR, `${date}.orders.json`);
@@ -107,6 +109,9 @@ const brokerOrders: BrokerOrder[] = existsSync(ordersPath)
 
 const usd = (n?: number | null) => (n != null ? `$${n.toFixed(2)}` : "?");
 const orderLine = (o: BrokerOrder) => {
+  // A resting order the report takes back (THE MARKET GATE cancels resting buys).
+  if (o.type === "cancel")
+    return `CANCEL my open ${o.side} order on ${o.ticker} (order id ${o.orderId ?? "?"})${o.why ? `: ${o.why}` : ""}`;
   const verb = `${o.side.toUpperCase()} ${o.qty} ${o.ticker}`;
   let how: string;
   if (o.type === "trailing_stop") how = `trailing stop ${o.trailPercent}%, good till cancelled`;

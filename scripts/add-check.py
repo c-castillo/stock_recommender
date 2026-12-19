@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import levels  # noqa: E402
-from marketdata import HEDGES, RISK_PER_POSITION, ROOT, UNDERLYING, api, load, ny_now, phase  # noqa: E402
+from marketdata import OUTSIDE_RULES, RISK_PER_POSITION, ROOT, UNDERLYING, api, load, ny_now, phase  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "chart_read", os.path.join(os.path.dirname(os.path.abspath(__file__)), "chart-read.py"))
@@ -83,15 +83,22 @@ def closed_bars(ticker, now=None):
     return rows[:-1] if phase(now) == "open" and rows[-1][0] == now.date() else rows
 
 
-def signals(book):
-    """{ticker: (shares, text)} for every held long."""
+def signals(book, gate=None):
+    """{ticker: (shares, text)} for every held long. While THE MARKET GATE is on
+    (SPY at or under its 200-day) an add is blocked and says what it would be."""
+    if gate is None:
+        try:
+            import core
+            gate = core.gate()
+        except Exception:
+            gate = None
     orders = book.get("orders") or {}
     total = sum(p.get("market_value") or 0 for p in book.get("positions", [])) + (book.get("cash_balance") or 0)
     banned = load(os.path.join(ROOT, "lib", "market", "banned.json"), {}) or {}
     out = {}
     for p in book.get("positions", []):
         t = p["ticker"]
-        if t in HEDGES or not p.get("shares"):
+        if t in OUTSIDE_RULES or not p.get("shares"):
             continue
         if t in banned:
             out[t] = (0, "banned ticker")
@@ -102,6 +109,8 @@ def signals(book):
             rows = closed_bars(t)
             under = closed_bars(UNDERLYING[t]) if t in UNDERLYING and len(rows) < 220 else None
             out[t] = judge(p, rows, max(stops, default=None), orders.get("closed", []), total, under)
+            if out[t][0] and gate and gate.get("on"):
+                out[t] = (0, f"MARKET GATE: SPY {gate['close']:.2f} under its 200-day {gate['sma200']:.2f}; would be {out[t][1]}")
         except Exception as e:
             out[t] = (0, f"no bars ({e})")
     return out

@@ -10,6 +10,11 @@
 /** Commission per side, as a fraction of the order's value (Zesty: 0.30%). */
 export const COMMISSION_PC = 0.003;
 
+/** THE SPY CORE (playbook, 2026-12-19): the S&P 500 fund that holds the money
+ *  no position needs. It has no stop and sits outside the sector caps.
+ *  Keep in step with scripts/marketdata.py. */
+export const CORE = "SPYM";
+
 /** Yearly interest the broker pays on uninvested cash (about 3.5% APR). */
 export const CASH_APR = 0.035;
 

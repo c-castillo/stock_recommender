@@ -204,6 +204,22 @@ attached stop, and the resting stop's quantity raised in the Stops table; or its
 HOLD row says "ADD blocked:" and which cap, rule or cash stops it. Never BUY a
 held name the table blocks: the publish check fails it.
 
+## THE SPY CORE AND THE MARKET GATE [the user's rules, 2026-12-19]
+
+The book exists to beat the S&P 500. `.whatsapp/reports/TODAY.core.md` gives
+the gate and the core. Money no position needs is held in SPYM (the core), not
+cash: a 1% buffer stays in cash and the last order of every report is "BUY n sh
+SPYM — CORE:" for what the other orders leave idle. A BUY that cash cannot pay
+is funded by a must-fill "SELL n sh SPYM — CORE, funds the BUY of …" that it
+waits for. The core has no stop and no lock and is never sold as a hedge or a
+market call; its row is "HOLD n sh = $X — CORE: …". While THE MARKET GATE is ON
+(SPY at or under its 200-day), nothing is bought but SPYM and hedges (no new
+name, add, re-entry, dip buy or sector ETF): a name that would be a BUY is a
+watchlist row that says "MARKET GATE" and its setup, and every resting BUY of
+another name gets a cancel entry in the orders file. Held positions keep their
+stops and exits. The Scorecard's "The book against SPY" table is the verdict:
+quote its total line.
+
 ## REPORT-IDEA QUEUE [the user's rule, 2026-12-02]
 
 `.whatsapp/reports/TODAY.ideas.md` lists, under READY, at most six report ideas.

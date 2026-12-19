@@ -85,6 +85,11 @@ the foreground with a 10-minute timeout. In order it does:
    On every run also `TODAY.adds.md` (`scripts/add-check.py`): for every held
    long, the shares ADD TO HELD allows or the one thing blocking it.
 
+   On every run also `TODAY.core.md` (`scripts/core.py`): THE MARKET GATE (SPY's
+   close against its 200-day: ON means no BUY but SPYM and hedges, and resting
+   buys of other names are cancelled), what the SPY core (SPYM) holds, and the
+   SPYM order for the money left idle. Preflight prints the gate's line.
+
    On every run also `TODAY.ideas.md` (`scripts/report-ideas.py`): every
    ticker with a bullish report or PDF idea, not held and not on the ADD
    ledger, screened into WATCHLIST (passes the mechanical gates) and BENCH
@@ -234,6 +239,13 @@ asks for, not who places the orders.
 > `.whatsapp/reports/TODAY.adds.md` and apply ADD TO HELD: a name with a share
 > count gets a BUY row, or its HOLD row says "ADD blocked:" and why; every
 > other held row names its blocker in a few words. Also read
+> `.whatsapp/reports/TODAY.core.md` and apply THE SPY CORE AND THE MARKET GATE:
+> state the gate in the market summary; while it is ON nothing is bought but
+> SPYM and hedges, and every resting BUY of another name gets a cancel entry in
+> the orders file; a BUY that cash cannot pay is funded by a must-fill SELL of
+> SPYM that it waits for; the last order is "BUY n sh SPYM — CORE:" for what
+> the other orders leave idle; the SPYM row is "HOLD n sh = $X — CORE: …" with
+> no stop. Also read
 > `.whatsapp/reports/TODAY.ideas.md` and follow your REPORT-IDEA QUEUE section:
 > every READY name gets a full read and a verdict (BUY, WAIT with a trigger, or
 > REJECT), recorded with `report-ideas.py verdict`; at most 2 new names from
@@ -330,6 +342,10 @@ asks for, not who places the orders.
 >    PRICED), `attachStop` (for a BUY that opens a new position: the stop
 >    level, a number, sent with the buy, and that position then has no
 >    separate stop entry; null otherwise),
+>    A resting order the report takes back (THE MARKET GATE cancels resting
+>    buys) is `{"ticker", "side", "type": "cancel", "orderId": <the broker's
+>    id from TODAY.broker-orders.json>, "source": "order", "why"}`, listed
+>    before the orders it frees money for.
 >    `condition` (what a later run does from a close, such as "cancel if
 >    unfilled by the 29-10 close", or null; never something to watch at the
 >    open or to do by hand: per the playbook's EVERY ORDER IS ONE THE AGENT CAN
@@ -358,7 +374,10 @@ rising 200-day (OWN TREND; `chart-read.py` prints the reading; a row marked DIP-
 BUY of a leveraged long fund, no new stop more than 10% under its entry, and
 no discretionary SELL of a held long that is losing money, still above its resting stop and inside the 10% cap (THE STOP IS THE EXIT; `--waive-sale=NOK` only when the user asks for the sale); every held long more than 10% under its cost sold (or, for an ACTIVE or AGING
 ADD, trimmed); the orders file agrees with the order rows, and a must-fill sale is priced under
-the market.
+the market; while THE MARKET GATE is on, no BUY but SPYM and hedges and every
+resting buy of another name cancelled; and no more than 5% of the book left
+idle (THE SPY CORE: it goes into SPYM). The core itself is outside the stop,
+lock, trend, add and loss-cap checks.
 
 Two options, for what is the user's call or a moving market rather than a
 slip: `--waive=NOK` when the user has chosen to sell a name into its results
@@ -452,6 +471,10 @@ enough; POST `/api/portfolio/sync-zesty`) so the open orders are current.
      without `extendedHours`, it waits for the 09:30 New York open; set
      `extendedHours: true` only when the user asks to trade before or after
      the session.
+   - a `cancel` entry is `cancel_order` on its `orderId`, after its own
+     approval and before the orders it frees money for; check with
+     `get_order_detail` that it is cancelled (after hours it may show
+     "Cancelando" until the next session) before previewing those orders.
    - a stop becomes `preview_us_stop_order`, GTC; a trailing percentage the
      user asked for by name becomes `preview_us_trailing_stop_order`, GTC.
 3. Preview every order (`preview_us_limit_order`, `preview_us_stop_order`,

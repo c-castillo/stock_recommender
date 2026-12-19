@@ -174,7 +174,7 @@ const TICKER_SECTOR: Record<string, SectorId> = {
   // korea
   KORU: "korea", EWY: "korea",
   // broad
-  SPY: "broad-market", QQQ: "broad-market", IWM: "broad-market", TQQQ: "broad-market",
+  SPY: "broad-market", SPYM: "broad-market", QQQ: "broad-market", IWM: "broad-market", TQQQ: "broad-market",
 };
 
 export function sectorOf(ticker: string): SectorId | null {

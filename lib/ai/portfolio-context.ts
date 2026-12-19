@@ -22,7 +22,7 @@ import { SECTORS, DEFENSIVE_LONGS, HEDGE_LEVERAGE, type SectorId } from "@/lib/m
 import { classifyTickers, classificationLabel } from "@/lib/market/classify";
 import { fetchRrg, heading, type RrgPoint } from "@/lib/market/rrg";
 import { fetchPerformance, renderPerformance } from "@/lib/market/performance";
-import { BREAK_EVEN_WEEKS, CASH_APR, COMMISSION_PC, RISK_PER_POSITION, ROUND_TRIP_PC } from "@/lib/market/costs";
+import { BREAK_EVEN_WEEKS, CASH_APR, COMMISSION_PC, CORE, RISK_PER_POSITION, ROUND_TRIP_PC } from "@/lib/market/costs";
 
 /** Rotation universe vs SPY: the eleven SPDR sectors, the AI-hardware themes
  *  the book trades, and the macro/defensive hedges. */
@@ -109,6 +109,7 @@ export async function buildPortfolioContext(): Promise<string> {
   const exposure = new Map<SectorId | null, number>();
   const hedges: HeldHedge[] = [];
   let marketValueTotal = 0;
+  let coreValue = 0;
 
   if (positions.length > 0) {
     section += "\nTicker|Sector|Shares|AvgCost|Price|MktVal|P&L|MM200\n";
@@ -139,6 +140,7 @@ export async function buildPortfolioContext(): Promise<string> {
       if (mktVal != null) {
         marketValueTotal += mktVal;
         if (leverage != null) hedges.push({ ticker: p.ticker, leverage, shares: p.shares, value: mktVal, pl });
+        else if (p.ticker.toUpperCase() === CORE) coreValue += mktVal;
         else exposure.set(sector, (exposure.get(sector) ?? 0) + mktVal);
       }
       const sectorStr =
@@ -147,7 +149,7 @@ export async function buildPortfolioContext(): Promise<string> {
           : classificationLabel(classes[p.ticker.toUpperCase()]);
       section += `${p.ticker}|${sectorStr}|${p.shares}|${avgCost}|${price}|${mv}|${pl}|${slopeText(slopes[p.ticker])}\n`;
     }
-    section += renderSectorExposure(exposure, hedges, cash ?? 0, slopes, marketPrices);
+    section += renderSectorExposure(exposure, hedges, cash ?? 0, slopes, marketPrices, coreValue);
     section += renderRrg(rrgMarket, rrgHoldings);
     // Live total (market value + cash) is what the money-weighted return needs;
     // the broker's own snapshot lags a day.
@@ -205,16 +207,21 @@ function renderSectorExposure(
   held: HeldHedge[],
   cash: number,
   slopes: Record<string, number | null>,
-  prices: Record<string, number | null>
+  prices: Record<string, number | null>,
+  coreValue = 0
 ): string {
   const invested = [...exposure.values()].reduce((a, b) => a + b, 0);
   const hedgeValue = held.reduce((a, h) => a + h.value, 0);
+  // The SPY core sits outside the caps: percentages are of the book without it.
   const total = invested + hedgeValue + cash;
   if (invested <= 0 || total <= 0) return "";
 
   const rows = [...exposure.entries()].sort(([, a], [, b]) => b - a);
   let out =
-    "\n## Sector exposure (longs only, % of total incl. cash and hedges)\n" +
+    "\n## Sector exposure (longs only, % of total incl. cash and hedges, excl. the SPY core)\n" +
+    (coreValue > 0
+      ? `SPY core (${CORE}): ${usd(coreValue)}, ${((coreValue / (total + coreValue)) * 100).toFixed(1)}% of everything; no stop, outside the caps.\n`
+      : "") +
     "Sector|Theme|MktVal|%Total|Benchmark|Bench MM200|Long-only hedges (live)\n" +
     "---|---|---|---|---|---|---\n";
 
@@ -364,7 +371,9 @@ function renderBrokerOrders(
     else if (q > have + 1e-6) notes.push(`${t}: open sells total ${q} sh against ${have} held`);
   }
   const stopped = new Set(broker.open.filter((o) => o.side === "sell" && /stop/.test(o.type)).map((o) => o.ticker));
-  const bare = positions.filter((p) => HEDGE_LEVERAGE[p.ticker.toUpperCase()] == null && !stopped.has(p.ticker));
+  const bare = positions.filter(
+    (p) => HEDGE_LEVERAGE[p.ticker.toUpperCase()] == null && p.ticker.toUpperCase() !== CORE && !stopped.has(p.ticker)
+  );
   if (bare.length > 0) notes.push(`no stop resting: ${bare.map((p) => p.ticker).join(", ")}`);
   if (notes.length > 0) out += notes.map((n) => `- ${n}\n`).join("");
   return out;

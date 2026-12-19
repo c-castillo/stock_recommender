@@ -27,6 +27,14 @@ BASE = os.environ.get("DASHBOARD_URL", "http://localhost:3000")
 # currency). Keep in step with lib/ma200.ts.
 UNDERLYING = {"SKHY": "000660.KS"}  # SK hynix, Korea Exchange
 HEDGES = {"SSG", "SOXS", "PSQ", "QID", "SQQQ", "SH", "SDS", "BITI", "SEF", "ERY"}
+# THE SPY CORE [2026-12-19]: money no position needs is held in this S&P 500
+# fund, bought and held, outside every stop, lock, trend, add and loss rule.
+# The market gate reads SPY itself. Keep in step with lib/ai/playbook.ts.
+CORE = "SPYM"
+GATE_INDEX = "SPY"
+CORE_BUFFER = 0.01     # of the book, left in cash for commissions and rounding
+# Held names no stop, lock, trend, add, time-stop or loss-cap rule applies to.
+OUTSIDE_RULES = HEDGES | {CORE}
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36"
 
 

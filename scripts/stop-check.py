@@ -20,7 +20,7 @@ import re
 import sys
 import urllib.request
 
-from marketdata import BASE, HEDGES, phase, report_files
+from marketdata import BASE, HEDGES, OUTSIDE_RULES, phase, report_files
 
 LEVEL = re.compile(r"\$\s*([\d,]+(?:\.\d+)?)")
 
@@ -67,9 +67,11 @@ def main():
         px = prices.get(t) or p.get("current_price")
         stop = (recs.get(t) or {}).get("stopLoss") or ""
         m = LEVEL.search(stop)
-        if t in HEDGES:
-            # A hedge has an exit condition on its underlying, not a stop on its own price.
-            print(f"{t}|{p['shares']:g}|{f'${px:.2f}' if px else '—'}|{stop or '—'}|—|—|hedge: read the exit|{at(t)}")
+        if t in OUTSIDE_RULES:
+            # A hedge has an exit condition on its underlying, not a stop on its own
+            # price; the SPY core has no stop at all.
+            what = "core: no stop" if t not in HEDGES else "hedge: read the exit"
+            print(f"{t}|{p['shares']:g}|{f'${px:.2f}' if px else '—'}|{stop or '—'}|—|—|{what}|{at(t)}")
             continue
         if not px or not m:
             print(f"{t}|{p['shares']:g}|{f'${px:.2f}' if px else '—'}|{stop or 'none in the report'}|—|—|no level|{at(t)}")
@@ -94,7 +96,7 @@ def main():
         if free is not None and cash - free > 0.5:
             line += f", of which ${cash - free:,.2f} is reserved by open buy orders"
         print(line)
-    bare = [p["ticker"] for p in positions if p["ticker"] not in HEDGES
+    bare = [p["ticker"] for p in positions if p["ticker"] not in OUTSIDE_RULES
             and not any("stop" in x or "trail" in x for x in resting.get(p["ticker"], []))]
     if book.get("orders") is None:
         print("\nThe broker's orders are not on record: run the Zesty sync.")

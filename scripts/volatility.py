@@ -21,7 +21,7 @@ import json
 import os
 import sys
 
-from marketdata import HEDGES, ROOT, Closes, api, load
+from marketdata import OUTSIDE_RULES, ROOT, Closes, api, load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("chart_read", os.path.join(HERE, "chart-read.py"))
@@ -87,7 +87,7 @@ def main():
     closes = Closes()
     fills = restated([f for f in stop_fills(orders) if f[1] >= since], closes.factor)
     closes.save()
-    held = [p for p in book.get("positions", []) if p["shares"] > 0 and p["ticker"] not in HEDGES]
+    held = [p for p in book.get("positions", []) if p["shares"] > 0 and p["ticker"] not in OUTSIDE_RULES]
     bars = {}
     for t in sorted({p["ticker"] for p in held} | {f[0] for f in fills}):
         try:
