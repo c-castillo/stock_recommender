@@ -23,6 +23,9 @@ export const PINNED_ANALYSIS_GROUPS: string[] = [
   // analysis: the CIEN/INFN pair trade, the GLW anti-short call, the broker
   // PDFs and sector screens all came from here rather than from USA Trading.
   "Amig@s Imaginari@s",
+  // The main analyst's crypto channel: BTC/ETH calls and charts. Zesty trades
+  // BTC/USD and ETH/USD spot 24/7, so this feeds a spot crypto position.
+  "Crypto 🚀 Dr Market",
 ];
 
 /** The pinned set, honouring the ANALYSIS_GROUPS override. */
