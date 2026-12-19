@@ -309,8 +309,8 @@ class ProfitLock(unittest.TestCase):
         lock = levels.profit_lock
         self.assertIsNone(lock(100, 101.9, 101.9, 2))       # under one ATR over cost
         self.assertAlmostEqual(lock(100, 102, 102, 2), 100)    # one ATR of room first
-        self.assertAlmostEqual(lock(100, 110, 110, 2), 106)   # best − 2 ATR
-        self.assertAlmostEqual(lock(100, 130, 130, 4), 122)
+        self.assertAlmostEqual(lock(100, 110, 110, 2), 104)   # best − 3 ATR
+        self.assertAlmostEqual(lock(100, 130, 130, 4), 118)
         self.assertAlmostEqual(lock(100, 106, 101, 3), 98)    # never inside 1 ATR of the close
 
     def test_opened_on(self):

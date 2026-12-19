@@ -17,12 +17,14 @@ supports.
 import datetime as dt
 
 #: PROFIT LOCK (the playbook): a winner's best close is at least this many ATRs
-#: over its cost, and its stop trails that close by this many. Two, not one,
-#: since 2026-12-19: a one-ATR trail sat inside a normal day's range and sold
-#: PANW and CSCO on pullbacks they then recovered (replay of the 2026-12 exits:
-#: +$454 actual, +$692 at two ATRs).
+#: over its cost, and its stop trails that close by this many. Three since
+#: 2026-12-19: a one-ATR trail sat inside a normal day's range and sold PANW
+#: and CSCO on pullbacks they then recovered. Five years of 75 names, entries on
+#: OWN TREND: profit factor 1.10 at one ATR, 1.17 at two, 1.32 at three (best
+#: before 2024 and in 2024-25; 2026 a near tie); the 2026 trades replayed under
+#: today's rules: +$1,320 at two, +$1,994 at three.
 LOCK_AT_ATR = 1.0
-LOCK_TRAIL_ATR = 2.0
+LOCK_TRAIL_ATR = 3.0
 #: Any other stop is never closer than this many ATRs to the price.
 LOOSE_ATR = 2.0
 #: Cost plus both commissions: what a break-even stop has to fetch.
@@ -31,7 +33,7 @@ BREAKEVEN = 1.006
 
 def profit_lock(cost, best, last, atr):
     """The lowest stop a winner may have, or None while its best close since
-    the last buy is under cost + 1 ATR. Trails that close by two ATRs, never under
+    the last buy is under cost + 1 ATR. Trails that close by three ATRs, never under
     break-even, and never closer than one ATR to the last close, so the result
     can sit under a stop already resting: a stop only moves up."""
     if best - cost < LOCK_AT_ATR * atr - 1e-9:
