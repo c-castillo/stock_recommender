@@ -153,6 +153,7 @@ test("broker orders: the parser reads numbers out of strings and skips junk", ()
 
 // ── Trade journal ─────────────────────────────────────────────────────────────
 
+import { inPeriod, periodStart } from "../lib/market/periods";
 import { buildJournal, inferSplit, originOf, type ReportAsk } from "../lib/market/trade-journal";
 
 const fill = (id: string, ticker: string, side: "buy" | "sell", qty: number, price: number, createdAt: string, type = "limit"): BrokerOrder => ({
@@ -255,4 +256,14 @@ test("journal: a filled oto stop leg closes the trade its parent opened", () => 
   assert.ok(Math.abs(trades[0].realizedPl - (-52.25 - 4.66158 - 4.50483)) < 0.01);
   // A leg that has not filled adds nothing.
   assert.equal(legFillOrders([parent], { p: [{ ...legs.p[0], filledQty: undefined }] }).length, 0);
+});
+
+test("journal periods: month windows clamp, ytd starts in January", () => {
+  assert.equal(periodStart("1m", "2026-03-31"), "2026-02-28");
+  assert.equal(periodStart("3m", "2026-02-15"), "2025-11-15");
+  assert.equal(periodStart("1y", "2026-12-02"), "2025-12-02");
+  assert.equal(periodStart("ytd", "2026-12-02"), "2026-01-01");
+  assert.equal(periodStart("all", "2026-12-02"), null);
+  assert.ok(inPeriod({ entryDate: "2026-01-05", exitDate: "2026-11-20" }, "2026-11-02"));
+  assert.ok(!inPeriod({ entryDate: "2026-01-05", exitDate: null }, "2026-11-02"));
 });

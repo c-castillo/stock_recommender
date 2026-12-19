@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { JournalTrade, Origin } from "@/lib/market/trade-journal";
+import { PERIODS, inPeriod, periodStart, type Period } from "@/lib/market/periods";
 
 type OriginFilter = "all" | Origin;
 type StatusFilter = "all" | "open" | "closed";
@@ -63,6 +64,7 @@ export default function TradeJournal() {
   const [origin, setOrigin] = useState<OriginFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
+  const [period, setPeriod] = useState<Period>("all");
   const [shown, setShown] = useState(PAGE);
 
   const load = useCallback(async () => {
@@ -92,23 +94,32 @@ export default function TradeJournal() {
     });
   };
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toUpperCase();
-    return (trades ?? []).filter(
-      (t) =>
-        (origin === "all" || t.origin === origin) &&
-        (status === "all" || (status === "closed" ? t.status === "closed" : t.status !== "closed")) &&
-        (!q || t.ticker.includes(q))
-    );
-  }, [trades, origin, status, query]);
+  // The viewer's calendar day, as YYYY-MM-DD.
+  const today = new Date().toLocaleDateString("en-CA");
+  const start = periodStart(period, today);
+  const inWindow = (trades ?? []).filter((t) => inPeriod(t, start));
 
-  const byOrigin = useMemo(
-    () => ({
-      agent: summarize((trades ?? []).filter((t) => t.origin === "agent")),
-      user: summarize((trades ?? []).filter((t) => t.origin === "user")),
-    }),
-    [trades]
+  const q = query.trim().toUpperCase();
+  const filtered = inWindow.filter(
+    (t) =>
+      (origin === "all" || t.origin === origin) &&
+      (status === "all" || (status === "closed" ? t.status === "closed" : t.status !== "closed")) &&
+      (!q || t.ticker.includes(q))
   );
+
+  const byOrigin = {
+    agent: summarize(inWindow.filter((t) => t.origin === "agent")),
+    user: summarize(inWindow.filter((t) => t.origin === "user")),
+  };
+  const comparison = PERIODS.map((p) => {
+    const rows = (trades ?? []).filter((t) => inPeriod(t, periodStart(p.id, today)));
+    return {
+      ...p,
+      agent: summarize(rows.filter((t) => t.origin === "agent")),
+      user: summarize(rows.filter((t) => t.origin === "user")),
+    };
+  });
+  const selectPeriod = (p: Period) => { setPeriod(p); setShown(PAGE); };
   const view = summarize(filtered);
 
   const chip = (active: boolean) =>
@@ -137,6 +148,16 @@ export default function TradeJournal() {
 
         {trades && (
           <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#666] mr-1">Periodo</span>
+              {PERIODS.map((p) => (
+                <button key={p.id} className={chip(period === p.id)} aria-pressed={period === p.id} onClick={() => selectPeriod(p.id)}>
+                  {p.label}
+                </button>
+              ))}
+              {start && <span className="text-[11px] font-semibold text-[#666]">desde {start}</span>}
+            </div>
+
             <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {(["agent", "user"] as const).map((o) => {
                 const s = byOrigin[o];
@@ -154,6 +175,37 @@ export default function TradeJournal() {
                   </div>
                 );
               })}
+            </section>
+
+            <section className="rounded-2xl border-2 border-[#1a1a1a] bg-white overflow-x-auto shadow-[4px_4px_0_#1a1a1a]">
+              <table className="w-full text-xs tabular-nums">
+                <thead>
+                  <tr className="text-[10px] uppercase tracking-wide text-[#666] border-b-2 border-[#1a1a1a]">
+                    <th className="px-3 py-2 font-extrabold text-left">Periodo</th>
+                    {(["agent", "user"] as const).map((o) => (
+                      <Fragment key={o}>
+                        <th className="px-3 py-2 font-extrabold text-right whitespace-nowrap">{ORIGIN_LABEL[o]} · cerrados</th>
+                        <th className="px-3 py-2 font-extrabold text-right">Realizado</th>
+                        <th className="px-3 py-2 font-extrabold text-right">Win rate</th>
+                      </Fragment>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.map((c) => (
+                    <tr key={c.id} onClick={() => selectPeriod(c.id)} className={`cursor-pointer border-b border-[#EDE8D5] ${period === c.id ? "bg-[#F5C518]/30" : "hover:bg-[#EDE8D5]/50"}`}>
+                      <td className="px-3 py-2 font-extrabold uppercase">{c.label}</td>
+                      {(["agent", "user"] as const).map((o) => (
+                        <Fragment key={o}>
+                          <td className="px-3 py-2 text-right font-bold text-[#666]">{c[o].closed}</td>
+                          <td className={`px-3 py-2 text-right font-extrabold ${plClass(c[o].realized)}`}>{usd(c[o].realized)}</td>
+                          <td className="px-3 py-2 text-right font-bold">{c[o].winRate == null ? "—" : `${c[o].winRate.toFixed(0)}%`}</td>
+                        </Fragment>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </section>
 
             <section className="rounded-2xl border-2 border-[#1a1a1a] bg-white overflow-hidden shadow-[4px_4px_0_#1a1a1a]">
@@ -251,6 +303,7 @@ export default function TradeJournal() {
             </section>
 
             <p className="text-[11px] font-semibold text-[#666] leading-relaxed">
+              Cada periodo incluye los trades por su última actividad (última venta, o la compra si no se ha vendido nada).
               Un trade es una orden de compra; las ventas consumen las compras más antiguas primero (FIFO). P&L neto del 0,30% de comisión por lado.
               <b> Agente</b> = la orden coincide con una compra/venta o stop pedido por un reporte diario de los 3 días previos; todo lo demás es
               <b> Usuario</b>. Haz clic en el origen para corregirlo (*). ≈ = fecha de creación de la orden (stops y GTC pueden ejecutarse después).
