@@ -56,7 +56,17 @@ it, and it goes in the analyst's prompt:
 
 `curl -sf localhost:3000/api/whatsapp/status`. If it doesn't answer, start
 `pnpm dev` with `run_in_background: true` and wait (Monitor with an until-loop
-on that curl) until it does. Then:
+on that curl) until it does.
+
+**Read Zesty through the connector first.** Load and call, in one turn,
+`mcp__claude_ai_Zesty__get_positions` and `get_balance` (`market: us`), and
+`get_orders` twice (`market: us`, `status: pending`, then `status: all`).
+The preflight takes those answers from this session's transcript, so don't copy
+them anywhere; they count for 15 minutes. If the connector is missing or a call
+fails, go on: the preflight falls back to the web login and says so (report
+which source was used). When it notes that the order history reaches no order on
+record, call `get_orders` `status: all` again with the `nextToken`, then
+`python3 scripts/zesty_sync.py`. Then:
 
 ```
 python3 scripts/preflight.py            # add `weekly` to force the weekly review
@@ -442,7 +452,8 @@ when `TODAY.orders.json` is empty, or when the Zesty connector is missing. The
 phone page already carries the orders either way, as text the user can paste
 into the Claude app. `/daily-run orders` runs this step alone on today's
 report: sync Zesty first (`python3 scripts/preflight.py --no-sync` is not
-enough; POST `/api/portfolio/sync-zesty`) so the open orders are current.
+enough: make the four connector reads of steps 0 to 3, then
+`python3 scripts/zesty_sync.py`) so the open orders are current.
 
 1. Read `.whatsapp/reports/TODAY.orders.json`. Check each order against the
    book and the open orders of step 1 (re-read both if the run took long):

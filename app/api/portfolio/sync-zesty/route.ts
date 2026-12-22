@@ -1,4 +1,5 @@
 import { fetchZestyData } from "@/lib/zesty/portfolio";
+import { connectorData, recordLegs } from "@/lib/zesty/connector";
 import { isWorking, parseOrders } from "@/lib/zesty/orders";
 import {
   upsertPosition,
@@ -16,14 +17,32 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function POST() {
+/**
+ * With a JSON body `{positions, balance, openOrders, closedOrders}`, the book
+ * the claude.ai connector answered (scripts/zesty_sync.py posts it). Without
+ * one, the server logs in to Zesty's website: the dashboard button and the
+ * fallback.
+ */
+export async function POST(request: Request) {
+  const text = await request.text();
+  const source = text.trim() ? "connector" : "web";
   let raw: unknown[];
   let cashBalance: number | null = null;
   let buyingPower: number | null = null;
   let openOrders: unknown[] | null = null;
   let closedOrders: unknown[] | null = null;
+  let historyGap = false;
+  let legParents: Record<string, unknown>[] = [];
   try {
-    const data = await fetchZestyData(new Set((getBrokerOrders()?.closed ?? []).map((o) => o.id)));
+    const known = new Set((getBrokerOrders()?.closed ?? []).map((o) => o.id));
+    let data;
+    if (source === "connector") {
+      const posted = connectorData(JSON.parse(text));
+      // A page that reaches no order on record leaves a hole before it.
+      historyGap = known.size > 0 && !(posted.closedOrders ?? []).some((o) => known.has(String((o as { orderId?: unknown }).orderId)));
+      legParents = posted.raw;
+      data = posted;
+    } else data = await fetchZestyData(known);
     raw = data.positions;
     cashBalance = data.cashBalance;
     buyingPower = data.buyingPower;
@@ -32,7 +51,7 @@ export async function POST() {
   } catch (err) {
     return Response.json(
       { error: err instanceof Error ? err.message : "Error al conectar con Zesty" },
-      { status: 502 }
+      { status: source === "connector" ? 400 : 502 }
     );
   }
 
@@ -45,6 +64,7 @@ export async function POST() {
     );
   }
 
+  recordLegs(legParents);
   clearPortfolio();
 
   for (const p of positions) {
@@ -107,6 +127,8 @@ export async function POST() {
   );
 
   return Response.json({
+    source,
+    history_gap: historyGap,
     imported: positions.length,
     cash_balance: cashBalance ?? getCashBalance(),
     buying_power: getBuyingPower(),
@@ -154,11 +176,11 @@ function parsePositions(data: unknown[]): ParsedPosition[] {
 
     const ticker = str(obj.symbol ?? obj.ticker ?? obj.stock ?? obj.code ?? asset?.symbol);
     const shares = num(obj.qty ?? obj.shares ?? obj.quantity ?? obj.units ?? obj.amount);
-    const avg_cost = num(obj.avgPrice ?? obj.avg_cost ?? obj.avgCost ?? obj.average_cost ?? obj.averagePrice ?? obj.avg_price ?? obj.costBasis ?? obj.cost_basis);
+    const avg_cost = num(obj.avgPrice ?? obj.avgBuyPrice ?? obj.avg_cost ?? obj.avgCost ?? obj.average_cost ?? obj.averagePrice ?? obj.avg_price ?? obj.costBasis ?? obj.cost_basis);
     const current_price = num(asset?.price ?? obj.current_price ?? obj.currentPrice ?? obj.price ?? obj.last_price ?? obj.lastPrice ?? obj.market_price ?? obj.marketPrice ?? obj.close);
     const market_value = num(obj.marketValue ?? obj.market_value ?? obj.totalValue ?? obj.total_value);
-    const unrealized_pl = num(obj.unrealizedPl ?? obj.unrealized_pl ?? obj.unrealizedPnl ?? obj.pnl);
-    const unrealized_pl_pc = num(obj.unrealizedPlPc ?? obj.unrealized_pl_pc ?? obj.unrealizedPnlPc ?? obj.pnlPc);
+    const unrealized_pl = num(obj.unrealizedPl ?? obj.unrealized_pl ?? obj.unrealizedPnl ?? obj.pnl ?? obj.variation);
+    const unrealized_pl_pc = num(obj.unrealizedPlPc ?? obj.unrealized_pl_pc ?? obj.unrealizedPnlPc ?? obj.pnlPc ?? obj.variationPercentage);
 
     if (!ticker || shares === null || shares <= 0) continue;
     results.push({

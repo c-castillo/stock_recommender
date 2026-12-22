@@ -12,8 +12,12 @@ changes no recommendation and publishes nothing. No API credits and no agents.
 
 1. Dashboard up: `curl -sf localhost:3000/api/whatsapp/status`. If it does not
    answer, start `pnpm dev` with `run_in_background: true` and wait for it.
-2. `curl -s -m 180 -X POST localhost:3000/api/portfolio/sync-zesty`. On a 502
-   say the login failed and go on with the stored portfolio.
+2. Read Zesty through the connector: load and call, in one turn,
+   `mcp__claude_ai_Zesty__get_positions` and `get_balance` (`market: us`), and
+   `get_orders` twice (`market: us`, `status: pending`, then `status: all`).
+   Then `python3 scripts/zesty_sync.py`, which stores those answers, or logs in
+   to the website when they are missing. If that fails too, say so and go on
+   with the stored portfolio.
 3. `python3 scripts/stop-check.py`. The sync of step 2 also read the broker's
    open orders, and the table's last column shows what rests for each ticker.
 4. `python3 scripts/orders.py`: what became of the last report's orders

@@ -5,7 +5,8 @@
   python3 scripts/preflight.py weekly     # force the weekly review
   python3 scripts/preflight.py --no-sync  # reuse what is stored (a re-run)
 
-In order: the MCP smoke test, the Zesty sync and its diff against the book of
+In order: the MCP smoke test, the Zesty sync (the connector's answers when the
+session has just read them, else the web login: zesty_sync.py) and its diff against the book of
 the last report, the WhatsApp sync judged group by group (with one reconnect
 and a backfill when a group reports a gap), what became of the last report's
 orders, the scorecard and the events. It writes
@@ -31,6 +32,7 @@ import sys
 import time
 import urllib.error
 
+import zesty_sync
 from marketdata import HEDGES, REPORTS, ROOT, Closes, api, last_session, load, ny_now, phase, report_files
 
 TODAY = dt.date.today().isoformat()
@@ -105,10 +107,11 @@ def zesty(sync):
     files = report_files(".portfolio.json")
     baseline_file = files[-1] if files else None
     before = load(baseline_file) if baseline_file else api("/api/portfolio")
-    failed = None
+    failed, source, notes = None, None, []
     if sync:
         try:
-            after = api("/api/portfolio/sync-zesty", method="POST", timeout=240)
+            after, notes = zesty_sync.sync()
+            source = after.get("source")
         except urllib.error.HTTPError as e:
             failed = f"Zesty sync failed ({e.code}): {e.read().decode('utf-8', 'replace')[:200]}"
             after = api("/api/portfolio")
@@ -122,6 +125,10 @@ def zesty(sync):
     json.dump(orders, open(OUT("broker-orders.json"), "w"))
     lines = diff_book(before, after)
     say("## 1. Zesty")
+    for n in notes:
+        say(f"NOTE: {n}")
+    if source:
+        say(f"Read from the {'Zesty connector' if source == 'connector' else 'Zesty web login'}.")
     if failed:
         say(f"WARNING: {failed}. The analysis uses the last successful sync.")
     longs = [p for p in book["positions"] if p["ticker"] not in HEDGES]
@@ -142,7 +149,7 @@ def zesty(sync):
     anchor = after.get("performance_anchor") if isinstance(after, dict) else None
     if anchor:
         say(f"Performance anchor: last deposit or withdrawal on record {anchor.get('lastFlowDate')}")
-    return {"failed": failed, "diff": lines, "book": book, "stops": [fmt(o) for o in stops],
+    return {"failed": failed, "source": source, "diff": lines, "book": book, "stops": [fmt(o) for o in stops],
             "working": [fmt(o) for o in working], "anchor": anchor}
 
 
@@ -324,7 +331,7 @@ def main():
     record = {
         "date": TODAY, "session": session, "phase": phase(now), "startedNY": now.strftime("%Y-%m-%d %H:%M"),
         "depth": level, "previousReport": prev, "fullDetailDays": days, "pricesAre": what,
-        "zesty": {k: z[k] for k in ("failed", "diff", "stops", "working", "anchor")},
+        "zesty": {k: z[k] for k in ("failed", "source", "diff", "stops", "working", "anchor")},
         "cash": z["book"].get("cash_balance"), "buyingPower": z["book"].get("buying_power"),
         "whatsapp": w, "eventTickers": tickers, "missing": missing,
     }
