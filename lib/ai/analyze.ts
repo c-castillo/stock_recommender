@@ -207,7 +207,7 @@ export async function* streamAnalysis(): AsyncGenerator<AnalysisChunk> {
 
   // Stage 3: synthesis on Opus. Stable prefix cached; volatile turn after it.
   const result = streamText({
-    model: anthropic("claude-opus-5-5"),
+    model: anthropic("claude-opus-5-6"),
     maxOutputTokens: 32000,
     system: [
       {

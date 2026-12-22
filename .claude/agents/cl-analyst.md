@@ -1,7 +1,7 @@
 ---
 name: cl-analyst
 description: Writes the analysis of the Chilean book (Santiago Stock Exchange, held at Itaú) from the IPSA & SCL Dr Market group, with the same playbook as the US book. Use when asked for the Chilean report, what the IPSA group said about a Chilean ticker, or to record a main analyst ADD on a Chilean name. Works from scripts/cl/, never from the US MCP tools.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

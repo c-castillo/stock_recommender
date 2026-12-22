@@ -1,7 +1,7 @@
 ---
 name: media-digester
 description: Prepares the WhatsApp corpus for the analysis — marks off-topic chatter, then reads the charts, screenshots and PDFs the sync downloaded and saves a digest of each, so the analyst starts from clean text instead of noise and images. Use before the daily analysis, or when asked to digest pending media or sweep noise. Reads and writes through the stock-recommender MCP server.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: cl-media-digester
 description: Reads the charts, screenshots and PDFs shared in the Chilean group (IPSA & SCL Dr Market) and saves a text digest of each, so the Chilean analyst starts from text instead of images. Use before the Chilean analysis (/chile-run), or when asked to digest the Chilean group's media. Works through scripts/cl/corpus.ts, not the MCP server.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 ---
 
