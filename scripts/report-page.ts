@@ -8,6 +8,7 @@
  * away from the computer. When `<date>.orders.json` exists it adds the
  * orders as one block of text to paste into the Claude app, where the Zesty
  * connector previews them and places the ones approved there.
+ * `<date>.document.html` is the same page as a whole HTML document.
  * No database, no network, no model call.
  *
  * Usage: pnpm exec tsx scripts/report-page.ts [YYYY-MM-DD] [out.html]
@@ -336,4 +337,17 @@ ${sections
 `;
 
 writeFileSync(outPath, html);
+// The Artifact tool wraps the page in a document of its own; the
+// claude-artifacts tools publish the file as it is, so they need a whole one.
+const cut = html.indexOf('<div class="page">');
+writeFileSync(
+  outPath.replace(/(\.html)?$/, ".document.html"),
+  `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<meta name="claude:search" content="Daily stock trading report on one phone-friendly page: the orders to send at the next open, a block of text to copy them, the current holdings with their stops, and the full report folded by section. Cream cards with thick black borders and yellow accents.">
+${html.slice(0, cut)}</head><body>
+${html.slice(cut)}</body></html>
+`
+);
 console.log(`${outPath} — ${orders.length} orders, ${held.length} held, ${others.length} not held, ${sections.length} sections`);

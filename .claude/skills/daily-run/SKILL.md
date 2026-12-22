@@ -436,10 +436,15 @@ https://claude.ai/artifact/QemrZbre8TisFcb3VT9zXx
    `.whatsapp/reports/TODAY.html` with `url` set to that link and no `icon`.
    Never publish without `url`: that would create a second page and leave the
    phone on yesterday's report.
+   **No Artifact tool in this session?** Use the `mcp__claude-artifacts__*`
+   tools: `read_artifact` the link, `list_files` with its slug, then
+   `publish_files` with that `slug`, its `version` as `base_version`, and
+   `.whatsapp/reports/TODAY.document.html` as `index.html`. Never publish
+   without `slug`.
 3. The page stays private. Don't share it or change who can open it.
 
-Only publish a report that passed the checks of step 5. If the Artifact tool is
-missing or the publish fails, say so and finish the run: the dashboard already
+Only publish a report that passed the checks of step 5. If both sets of
+tools are missing or the publish fails, say so and finish the run: the dashboard already
 has the report.
 
 ## 7. Orders at Zesty, with the user's approval

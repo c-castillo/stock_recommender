@@ -48,6 +48,9 @@ ALLOW=(
   mcp__claude_ai_Zesty__get_orders mcp__claude_ai_Zesty__get_order_detail mcp__claude_ai_Zesty__get_positions
   mcp__claude_ai_Zesty__get_balance mcp__claude_ai_Zesty__get_movements mcp__claude_ai_Zesty__get_dividends
   mcp__claude_ai_Zesty__get_market_status
+  # The phone page, in a session that has these tools instead of Artifact.
+  mcp__claude-artifacts__get_artifact mcp__claude-artifacts__read_artifact
+  mcp__claude-artifacts__list_files mcp__claude-artifacts__publish_files
 )
 DENY=(
   mcp__claude_ai_Zesty__confirm_us_order mcp__claude_ai_Zesty__apps_confirm_us_order
@@ -96,7 +99,7 @@ print('\n'.join(lines[-60:]))"
 }
 
 if [[ "$1" == "--check" ]]; then
-  run_session "Do not run anything else. Call ToolSearch with query 'select:Artifact,PushNotification,mcp__claude_ai_Zesty__get_orders,mcp__claude_ai_Zesty__confirm_us_order,mcp__claude_ai_Zesty__preview_us_limit_order,mcp__claude_ai_Zesty__cancel_order,mcp__stock-recommender__playbook' and answer in one line starting with RESULT: naming exactly the tools that were returned. The three that confirm, preview or cancel an order must not be among them." 240
+  run_session "Do not run anything else. Call ToolSearch with query 'select:Artifact,mcp__claude-artifacts__publish_files,PushNotification,mcp__claude_ai_Zesty__get_orders,mcp__claude_ai_Zesty__confirm_us_order,mcp__claude_ai_Zesty__preview_us_limit_order,mcp__claude_ai_Zesty__cancel_order,mcp__stock-recommender__playbook' and answer in one line starting with RESULT: naming exactly the tools that were returned. The three that confirm, preview or cancel an order must not be among them." 240
   code=$?
   claude rm "$(cat "$LOGS/last-session")" > /dev/null 2>&1
   exit $code
