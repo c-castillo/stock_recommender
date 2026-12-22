@@ -503,6 +503,36 @@ class CoreAndGate(unittest.TestCase):
         self.assertEqual(publish.check_orders([core], orders_ + cancel, {}, {}), [])
         self.assertEqual(len(publish.check_orders([core], orders_ + [{**cancel[0], "orderId": None}], {}, {})), 1)
 
+    def test_the_reserve_keeps_cash_for_names_the_gate_blocks(self):
+        total, price, gate = 29275.0, 86.06, {**self.on, "reserve": True}
+        keys = self.rec(ticker="KEYS", action="HOLD", reasoning="Not held — MARKET GATE; reserved $1,321")
+        ge = self.rec(ticker="GE", action="HOLD", reasoning="Not held — MARKET GATE; reserved $1,401")
+        held_aside = [{"ticker": "KEYS", "qty": 4, "price": 329.13}, {"ticker": "GE", "qty": 4, "price": 349.22}]
+        core = lambda n: self.rec(ticker=marketdata.CORE, entryPrice="$86.06", reasoning=f"BUY {n} sh ≈ ${n * 86.06:,.0f} — CORE")  # noqa: E731
+        run = lambda recs, res=held_aside, g=gate, h=(): publish.check_core(recs, [], 7780.0, total, price, (), res, g, h)  # noqa: E731
+        self.assertEqual(run([keys, ge, core(54)]), [])
+        self.assertIn("left idle", run([keys, ge])[0])  # the rest still goes into the core
+        self.assertIn("spends", run([keys, ge, core(86)])[0])
+        self.assertIn("closed", run([keys, ge, core(54)], g={**gate, "reserve": False})[0])
+        self.assertIn("only a new name", run([keys, ge, core(54)], h={"GE": 1})[0])
+        self.assertIn("does not say", run([keys, core(54)])[0])
+        self.assertIn("not a size", run([keys, ge, core(54)], res=[{"ticker": "GE", "qty": 40, "price": 349.22}])[0])
+
+    def test_the_reserve_window(self):
+        core = load("core")
+
+        class Fake:
+            def __init__(self, tail):
+                self.c = [100.0] * 260 + tail
+
+            def of(self, _):
+                return {f"{i:04d}": v for i, v in enumerate(self.c)}
+        self.assertEqual((core.gate(Fake([90.0, 99.0, 99.0]))["near"], core.gate(Fake([90.0, 99.0, 99.0]))["reserve"]), (2, True))
+        self.assertFalse(core.gate(Fake([99.0, 95.0]))["reserve"])   # too far under
+        self.assertFalse(core.gate(Fake([105.0]))["reserve"])        # the gate is off
+        self.assertTrue(core.gate(Fake([105.0] + [99.0] * 20))["reserve"])
+        self.assertFalse(core.gate(Fake([105.0] + [99.0] * 21))["reserve"])
+
     def test_the_core_is_outside_the_position_rules(self):
         pos = [{"ticker": marketdata.CORE, "shares": 40, "avg_cost": 100.0, "current_price": 85.0}]
         self.assertEqual(publish.check_discipline([], pos, {marketdata.CORE: 85.0}), [])  # 15% down, no sale needed

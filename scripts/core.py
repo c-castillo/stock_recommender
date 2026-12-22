@@ -16,11 +16,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from marketdata import CORE, CORE_BUFFER, GATE_INDEX, Closes, api  # noqa: E402
+from marketdata import CORE, CORE_BUFFER, GATE_INDEX, RESERVE_BAND, RESERVE_SESSIONS, Closes, api  # noqa: E402
 
 
 def gate(closes=None):
-    """{'on', 'close', 'sma200', 'date'} from two years of SPY closes, or None."""
+    """{'on', 'close', 'sma200', 'date', 'near', 'reserve'} from two years of SPY closes, or None.
+
+    `near` counts the sessions in a row, up to the last, with SPY at or under its
+    200-day by no more than RESERVE_BAND; `reserve` is whether THE RESERVE is open."""
     closes = closes or Closes("2y")
     bars = closes.of(GATE_INDEX)
     days = sorted(bars)
@@ -28,7 +31,14 @@ def gate(closes=None):
         return None
     c = [bars[d] for d in days]
     m200 = sum(c[-200:]) / 200
-    return {"on": c[-1] <= m200, "close": c[-1], "sma200": m200, "date": days[-1]}
+    near = 0
+    for end in range(len(c), 199, -1):
+        avg = sum(c[end - 200:end]) / 200
+        if not avg * (1 - RESERVE_BAND) <= c[end - 1] <= avg:
+            break
+        near += 1
+    return {"on": c[-1] <= m200, "close": c[-1], "sma200": m200, "date": days[-1],
+            "near": near, "reserve": 0 < near <= RESERVE_SESSIONS}
 
 
 def plan(book, price):
@@ -60,6 +70,14 @@ def main():
             print("No BUY of a new name, an add, a re-entry or a sector ETF while it is on: "
                   f"only {CORE} and hedges. Resting BUY limits of other names are cancelled. "
                   f"Held positions keep their stops and exits. It turns off on a close over ${g['sma200']:,.2f}.")
+            if g["reserve"]:
+                print(f"RESERVE: OPEN, session {g['near']} of {RESERVE_SESSIONS} (SPY within {100 * RESERVE_BAND:.0f}% under its "
+                      "200-day). Cash for the new names whose single blocker is the gate stays out of the core: list each "
+                      "in the orders file's \"reserved\" (ticker, qty, price, why). Adds to held names are not reserved.")
+            else:
+                why = (f"{g['near']} sessions in a row, over the {RESERVE_SESSIONS} allowed" if g["near"]
+                       else f"SPY is more than {100 * RESERVE_BAND:.0f}% under its 200-day")
+                print(f"RESERVE: CLOSED ({why}). All idle money goes into the core.")
     if held:
         print(f"CORE: {held['shares']:g} sh {CORE} = ${held.get('market_value') or 0:,.2f} "
               f"({100 * (held.get('market_value') or 0) / total:.1f}% of the book).")
@@ -74,6 +92,8 @@ def main():
     if n:
         print(f"CORE ORDER: BUY {n} sh {CORE} — limit ${price * 1.005:,.2f} (0.5% over the last close), day; "
               f"after this report's other orders, with what they leave idle.")
+        if g and g["reserve"]:
+            print(f"With a reserve: n = (${idle:,.0f} − the sum of reserved qty × price × 1.003) ÷ ${price * 1.005 * 1.003:,.2f}, rounded down.")
     else:
         print("CORE ORDER: none (idle money under one share).")
     print(f"Funding a BUY that buying power does not cover: SELL ceil(shortfall ÷ ${price:,.2f}) sh {CORE} first, "

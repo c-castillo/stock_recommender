@@ -244,7 +244,10 @@ asks for, not who places the orders.
 > SPYM and hedges, and every resting BUY of another name gets a cancel entry in
 > the orders file; a BUY that cash cannot pay is funded by a must-fill SELL of
 > SPYM that it waits for; the last order is "BUY n sh SPYM — CORE:" for what
-> the other orders leave idle; the SPYM row is "HOLD n sh = $X — CORE: …" with
+> the other orders leave idle, less THE RESERVE when core.md says it is OPEN
+> (the pre-sized buys of new names that only the gate blocks, listed in the
+> orders file as `"reserved": [{"ticker", "qty", "price", "why"}]` beside
+> `"orders"`); the SPYM row is "HOLD n sh = $X — CORE: …" with
 > no stop. Also read
 > `.whatsapp/reports/TODAY.ideas.md` and follow your REPORT-IDEA QUEUE section:
 > every READY name gets a full read and a verdict (BUY, WAIT with a trigger, or
@@ -376,7 +379,8 @@ no discretionary SELL of a held long that is losing money, still above its resti
 ADD, trimmed); the orders file agrees with the order rows, and a must-fill sale is priced under
 the market; while THE MARKET GATE is on, no BUY but SPYM and hedges and every
 resting buy of another name cancelled; and no more than 5% of the book left
-idle (THE SPY CORE: it goes into SPYM). The core itself is outside the stop,
+idle (THE SPY CORE: it goes into SPYM; what THE RESERVE sets aside does not count
+as idle, and the SPYM order may not spend it). The core itself is outside the stop,
 lock, trend, add and loss-cap checks.
 
 Two options, for what is the user's call or a moving market rather than a

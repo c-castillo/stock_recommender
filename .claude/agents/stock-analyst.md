@@ -217,7 +217,12 @@ market call; its row is "HOLD n sh = $X — CORE: …". While THE MARKET GATE is
 name, add, re-entry, dip buy or sector ETF): a name that would be a BUY is a
 watchlist row that says "MARKET GATE" and its setup, and every resting BUY of
 another name gets a cancel entry in the orders file. Held positions keep their
-stops and exits. The Scorecard's "The book against SPY" table is the verdict:
+stops and exits. THE RESERVE [2026-12-21]: when core.md says "RESERVE: OPEN",
+the cash for each new name whose single blocker is the gate stays out of SPYM.
+Its row says "MARKET GATE" and "reserved $X", the orders file lists it under
+`"reserved": [{"ticker", "qty", "price", "why"}]`, and the SPYM order is sized on
+what is left. When it says CLOSED, everything idle goes into SPYM. The
+Scorecard's "The book against SPY" table is the verdict:
 quote its total line.
 
 ## REPORT-IDEA QUEUE [the user's rule, 2026-12-02]

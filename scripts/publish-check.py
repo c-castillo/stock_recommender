@@ -35,7 +35,9 @@ same every night, which is the point of having them in a script:
              anything but the SPY core and hedges, and every resting BUY limit of
              another name is in the orders file as a cancel
   core       the money this report's orders leave idle is not over 5% of the book
-             plus one share of the core: it goes into the core (THE SPY CORE)
+             plus one share of the core: it goes into the core (THE SPY CORE).
+             While THE RESERVE is open (core.py), the orders file's "reserved"
+             buys are not idle, and the core order may not spend them
 
 Options:
   --waive=NOK,SMCI  the user chose to sell these into their results: their earnings
@@ -60,7 +62,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import levels  # noqa: E402
-from marketdata import CORE, CORE_BUFFER, Closes, HEDGES, OUTSIDE_RULES, REPORTS, RISK_PER_POSITION, ROOT, UNDERLYING, api, load
+from marketdata import COMMISSION, CORE, CORE_BUFFER, RESERVE_NAME_MAX, Closes, HEDGES, OUTSIDE_RULES, REPORTS, RISK_PER_POSITION, ROOT, UNDERLYING, api, load
 
 _adds = importlib.util.spec_from_file_location(
     "add_check", os.path.join(os.path.dirname(os.path.abspath(__file__)), "add-check.py"))
@@ -458,8 +460,32 @@ def check_gate(recs, orders, gate, resting=()):
     return bad
 
 
-def check_core(recs, orders, power, total, price, resting=()):
-    """THE SPY CORE: what this report leaves idle goes into the core."""
+def check_reserve(recs, reserved, gate, held, total):
+    """THE RESERVE: ($ set aside for pre-sized buys that only the gate blocks, failures)."""
+    if not reserved:
+        return 0.0, []
+    if not gate or not gate.get("reserve"):
+        return 0.0, ["cash is reserved while THE RESERVE is closed (scripts/core.py): it goes into the core"]
+    rows = {r["ticker"]: r.get("reasoning") or "" for r in recs}
+    cash, bad, seen = 0.0, [], set()
+    for x in reserved:
+        t, qty, price = x.get("ticker"), x.get("qty") or 0, x.get("price") or 0
+        if t in seen:
+            bad.append(f"{t}: reserved twice")
+        elif t in held or t in OUTSIDE_RULES:
+            bad.append(f"{t}: reserved, but only a new name can be")
+        elif "MARKET GATE" not in rows.get(t, ""):
+            bad.append(f"{t}: reserved, but its row does not say the MARKET GATE blocks it")
+        elif qty <= 0 or price <= 0 or qty * price > RESERVE_NAME_MAX * total + price:
+            bad.append(f"{t}: reserved {qty:g} sh at ${price:,.2f} is not a size over 0 and up to {100 * RESERVE_NAME_MAX:.0f}% of the book")
+        else:
+            cash += qty * price * (1 + COMMISSION)
+        seen.add(t)
+    return cash, bad
+
+
+def check_core(recs, orders, power, total, price, resting=(), reserved=(), gate=None, held=()):
+    """THE SPY CORE: what this report leaves idle goes into the core, less THE RESERVE."""
     if power is None or not total or not price:
         return []
     rows = order_rows(recs)
@@ -467,7 +493,12 @@ def check_core(recs, orders, power, total, price, resting=()):
     bought = sum(s * (e or 0) for _, side, s, e in rows if side == "BUY")
     # A resting buy the report cancels frees what the broker held back for it.
     freed = freed_by_cancels(orders, resting)
-    idle = power + sold + freed - bought - CORE_BUFFER * total
+    aside, bad = check_reserve(recs, reserved, gate, held, total)
+    if bad:
+        return bad
+    idle = power + sold + freed - bought - CORE_BUFFER * total - aside
+    if aside and idle < -price and any(t == CORE and side == "BUY" for t, side, _, _ in rows):
+        return [f"the {CORE} order spends ${-idle:,.0f} of the ${aside:,.0f} reserved: buy fewer shares (THE RESERVE)"]
     if idle > CORE_IDLE_MAX * total + price:
         return [f"${idle:,.0f} left idle ({100 * idle / total:.1f}% of the book): BUY {int(idle // price)} sh {CORE} "
                 f"(THE SPY CORE; scripts/core.py)"]
@@ -542,7 +573,8 @@ def reprice(date, data, orders):
         moved.append(f"{o['ticker']}: must-fill limit ${old:,.2f} → ${new:,.2f} (live ${px:,.2f})")
     if moved:
         json.dump(data, open(os.path.join(REPORTS, f"{date}.json"), "w"), ensure_ascii=False, indent=1)
-        json.dump({"orders": orders}, open(os.path.join(REPORTS, f"{date}.orders.json"), "w"), ensure_ascii=False, indent=1)
+        orders_path = os.path.join(REPORTS, f"{date}.orders.json")
+        json.dump({**(load(orders_path, {}) or {}), "orders": orders}, open(orders_path, "w"), ensure_ascii=False, indent=1)
         open(md_path, "w").write(md)
     return moved
 
@@ -570,7 +602,8 @@ def main():
     if data is None or not os.path.exists(path("md")):
         sys.exit(f"FAIL: {path('json')} or its .md is missing or not JSON")
     recs = data.get("recommendations") or []
-    orders = (load(path("orders.json"), {}) or {}).get("orders", [])
+    orders_file = load(path("orders.json"), {}) or {}
+    orders = orders_file.get("orders", [])
 
     book = api("/api/portfolio")
     held = {p["ticker"]: p["shares"] for p in book.get("positions", [])}
@@ -641,7 +674,8 @@ def main():
             ("ideas", check_report_names(recs, held, screened_names())),
             ("banned", check_banned(recs, orders, load(os.path.join(ROOT, "lib", "market", "banned.json"), {}))),
             ("gate", check_gate(recs, orders, gate, resting)),
-            ("core", check_core(recs, orders, power, total, prices.get(CORE) or core_price, resting)),
+            ("core", check_core(recs, orders, power, total, prices.get(CORE) or core_price, resting,
+                                orders_file.get("reserved") or [], gate, held)),
         ]
     else:
         notes = []

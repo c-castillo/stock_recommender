@@ -33,6 +33,13 @@ HEDGES = {"SSG", "SOXS", "PSQ", "QID", "SQQQ", "SH", "SDS", "BITI", "SEF", "ERY"
 CORE = "SPYM"
 GATE_INDEX = "SPY"
 CORE_BUFFER = 0.01     # of the book, left in cash for commissions and rounding
+# THE RESERVE [2026-12-21]: while the gate is on and SPY is this close under its
+# 200-day, cash for the pre-sized buys waiting on the gate stays out of the core,
+# for this many sessions in a row at most. Both are the user's judgement, not replayed.
+RESERVE_BAND = 0.02
+RESERVE_SESSIONS = 20
+RESERVE_NAME_MAX = 0.05  # of the book, per reserved name
+COMMISSION = 0.003       # per side; keep in step with lib/market/costs.ts
 # Held names no stop, lock, trend, add, time-stop or loss-cap rule applies to.
 OUTSIDE_RULES = HEDGES | {CORE}
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36"
