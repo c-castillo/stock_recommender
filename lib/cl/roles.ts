@@ -1,6 +1,6 @@
 /**
- * Why each Chilean position is held: for its DIVIDEND, for GROWTH, or as a
- * BET. Some names (HABITAT, AGUAS-A) are in the book for the cash they pay,
+ * Why each Chilean position is held: for its DIVIDEND, for GROWTH, for both
+ * (MIX, only ever set by the user), or as a BET. Some names (HABITAT, AGUAS-A) are in the book for the cash they pay,
  * and a trend rule written for growth stocks would sell them for the wrong
  * reason. The role decides which rules judge a position (playbook: POSITION
  * ROLES).
@@ -12,8 +12,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CL_DIR } from "./config";
 
-export type ClRole = "dividend" | "growth" | "bet";
-export const CL_ROLES: ClRole[] = ["dividend", "growth", "bet"];
+export type ClRole = "dividend" | "growth" | "mix" | "bet";
+export const CL_ROLES: ClRole[] = ["dividend", "growth", "mix", "bet"];
 export const CL_ROLES_FILE = join(CL_DIR, "roles.json");
 
 export interface ClRoleEntry {

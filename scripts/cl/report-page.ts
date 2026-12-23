@@ -21,7 +21,7 @@ interface Rec {
   confidence: number;
   entryPrice?: string | null;
   stopLoss?: string | null;
-  role?: "dividend" | "growth" | "bet" | null;
+  role?: "dividend" | "growth" | "mix" | "bet" | null;
   reasoning: string;
 }
 

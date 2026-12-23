@@ -87,7 +87,7 @@ US ADD ledger: they are the US book's. Everything you need is here:
    a falling MA200 is a HOLD while its income test holds, and the 🩺 section
    carries the split by role, the CLP a year the dividend holdings pay, and
    the list of roles that are only suggested, for the user to confirm with
-   `pnpm exec tsx scripts/cl/roles.ts set TICKER dividend|growth|bet`.
+   `pnpm exec tsx scripts/cl/roles.ts set TICKER dividend|growth|mix|bet`.
    Before you write the orders, call `get_asset_details` (market "cl") for
    every ticker you will BUY or SELL, all in one turn: the spread and the
    depth go on the row (playbook: LIQUIDITY). Liquidity and presencia
@@ -107,7 +107,7 @@ US ADD ledger: they are the US book's. Everything you need is here:
    object per ticker in 💡, and every held ticker always. Fields exactly:
    `ticker`, `company`, `action` (BUY|SELL|HOLD), `confidence` (0-100),
    `entryPrice`, `priceTarget`, `stopLoss` (strings like "CLP 4.830" or null,
-   at live prices), `role` (dividend|growth|bet), `reasoning`, `mentions`,
+   at live prices), `role` (dividend|growth|mix|bet), `reasoning`, `mentions`,
    `sources`. Order rows first, and
    their `reasoning` starts with the order itself: "BUY 1.200 sh ≈ CLP
    5.796.000 — …" or "SELL 5.200 sh ≈ CLP 9.656.400 — …". A row for a ticker

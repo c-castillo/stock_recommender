@@ -125,7 +125,7 @@ def main():
         missing = [f for f in FIELDS if f not in r]
         if missing:
             shape.append(f"{r.get('ticker', '?')}: missing {', '.join(missing)}")
-        if r.get("role") not in ("dividend", "growth", "bet"):
+        if r.get("role") not in ("dividend", "growth", "mix", "bet"):
             shape.append(f"{r.get('ticker', '?')}: role {r.get('role')!r}")
         if r.get("action") not in ("BUY", "SELL", "HOLD"):
             shape.append(f"{r.get('ticker', '?')}: action {r.get('action')!r}")
