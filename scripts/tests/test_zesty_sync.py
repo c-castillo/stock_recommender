@@ -41,6 +41,15 @@ class Payload(unittest.TestCase):
         self.assertEqual(body["openOrders"], [])
         self.assertEqual(body["closedOrders"], [{"orderId": "a"}])
 
+    def test_untimed_copies_of_the_messages_are_skipped(self):
+        blobs = []
+        for line in reads():
+            row = json.loads(line)
+            row.pop("timestamp")
+            blobs.append(json.dumps({**row, "type": "api-request-blob"}))
+        self.assertEqual(z.payload(reads() + blobs, NOW)[1], None)
+        self.assertIsNotNone(z.payload(blobs, NOW)[1])
+
     def test_a_missing_old_or_failed_answer_is_not_used(self):
         self.assertEqual(z.payload(reads(skip=("all",)), NOW), (None, "orders_all"))
         self.assertIsNone(z.payload(reads(minutes=16), NOW)[0])

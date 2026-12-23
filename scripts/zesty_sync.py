@@ -61,6 +61,8 @@ def calls(lines):
             row = json.loads(line)
         except ValueError:
             continue
+        if not row.get("timestamp"):  # an "api-request-blob" row: an untimed copy of a message already in the file
+            continue
         content = (row.get("message") or {}).get("content")
         for b in content if isinstance(content, list) else []:
             if b.get("type") == "tool_use" and str(b.get("name")).startswith(TOOL):
