@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BENCHMARK, CASH_APR_FALLBACK, CL_BANKS, CL_BOOK_HISTORY, CL_GROUP, CL_HOLDINGS, CL_TELEGRAM_CHATS, CL_TELEGRAM_GROUPS, CL_MACRO, CL_REPORTS,
+  BENCHMARK, CASH_APR_FALLBACK, CL_BANKS, CL_BOOK_HISTORY, CL_EVENTS, CL_GROUP, CL_HOLDINGS, CL_TELEGRAM_CHATS, CL_TELEGRAM_GROUPS, CL_MACRO, CL_REPORTS,
   THIN_TRADED, BENCH_POOL, CL_RESTRICTED, CL_SECTORS, CL_SECTOR_OF, CL_WATCHLIST, COMMISSION_PC, COMMISSION_VERIFIED, IPSA_MEMBERS, RISK_PER_POSITION, clSectorOf, fromYahoo, yahooSymbol,
 } from "@/lib/cl/config";
 import { screenBench, type BenchInput } from "@/lib/cl/bench";
@@ -479,6 +479,21 @@ if (!ledger.length) {
     const t = techOf.get(a.ticker) ?? null;
     const { status, ageDays } = clAddStatus(a, t?.last ?? null, t?.slope200 ?? null);
     say(`${a.ticker}|${status}|${a.entryPrice ?? "—"}|${t ? clp(t.last, 2) : "—"}|${t?.slope200 != null ? t.slope200.toFixed(2) + "%" : "—"}|${a.invalidation ?? "—"}|${a.addedOn}|${ageDays}d|${a.note ?? ""}`);
+  }
+}
+say();
+
+say("## Open events (check each for news this run — playbook: OPEN EVENTS)");
+say();
+if (!Object.keys(CL_EVENTS).length) say("None.");
+for (const [t, events] of Object.entries(CL_EVENTS)) {
+  for (const e of events) {
+    say(`### ${t}${held.includes(t) ? " (held)" : ""} — ${e.title}, open since ${e.added}`);
+    say(`- Known: ${e.facts.join(" ")}`);
+    say(`- Look up: ${e.check.join("; ")}.`);
+    say(`- Would change the call: ${e.triggers.join("; ")}.`);
+    say(`- Propose closing it on: ${e.closes}.`);
+    say();
   }
 }
 say();

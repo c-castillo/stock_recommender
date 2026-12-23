@@ -204,6 +204,48 @@ export const CL_RESTRICTED: Record<string, string> = {
   SMU: "Unimarc, Alvi, Mayorista 10",
 };
 
+/** Open events on a name the user asked to follow: every run checks each one
+ *  for news and reports it on the name's row (playbook: OPEN EVENTS). Facts are
+ *  dated; the user closes an event, and then it is removed here. */
+export interface ClEvent {
+  title: string;
+  added: string;
+  /** What is known, dated. */
+  facts: string[];
+  /** What each run looks up. */
+  check: string[];
+  /** What would change the call. */
+  triggers: string[];
+  /** When to propose closing it. */
+  closes: string;
+}
+export const CL_EVENTS: Record<string, ClEvent[]> = {
+  "AGUAS-A": [{
+    title: "Mapocho river contamination (Los Bronces, Anglo American)",
+    added: "2026-12-23",
+    facts: [
+      "25-11: acid solution from Los Bronces overflowed towards the Mapocho; a new spill on 19-12, after which the mine was halted for 10 days.",
+      "Six of the eight Aguas Cordillera plants are stopped (Las Condes, Vitacura, Lo Barnechea). The Mapocho gives about 25% of those communes' water (company, 16-12).",
+      "14-12, company at the Senate: supply 4,0 m3/s against demand 3,2, and demand exceeds supply on some days. Manganese at the intake 8,28 mg/l; the intake restarts only after a sustained reading under 0,6 mg/l and 48 hours of tests.",
+      "Aguas Cordillera is about 11,5% of revenue and 18% of profit (third-party note, not checked at the CMF). The company has published no cost and no claim against Anglo American was found (23-12).",
+      "Third-party estimates per AGUAS-A share: CLP -0,6 for 2 months, -2,0 for a lost summer, about -25 if the intake is lost for good (without lost revenue).",
+    ],
+    check: [
+      "the latest manganese reading and whether the intake is back",
+      "supply cuts, or a rationing notice",
+      "any cost, provision or material fact by Aguas Andinas (CMF), and any claim or compensation",
+      "new discharges, above all in the snowmelt peak of 10 to 15 January 2027",
+    ],
+    triggers: [
+      "the company says the Mapocho intake is lost for good, or cannot say when it returns after the summer",
+      "costs well over CLP 5.000 million in the Q4 2026 statements",
+      "prolonged supply cuts",
+      "a cut in the final dividend, to be proposed about March 2027",
+    ],
+    closes: "manganese under 0,6 mg/l sustained, the plants running again, and the Q4 2026 statements read for the cost",
+  }],
+};
+
 /** Names the user asked to track before they are bought: each run prints the
  *  plan against the live price and the report gives each a 💡 row. A plan is
  *  the user's, set by hand; it is not an ADD and never a buy on its own. */
