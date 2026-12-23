@@ -156,6 +156,8 @@ type TvRow = {
   pe: number | null; pb: number | null; roe: number | null;
   /** CLP traded a day: 30-day average volume × close. */
   traded: number | null;
+  /** Free float, as a fraction: approximates MK4's 15% test for the capital-gains benefit. */
+  float: number | null;
 };
 async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
   const out = new Map<string, TvRow>();
@@ -170,12 +172,13 @@ async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
           "dividends_yield_current", "dividend_payout_ratio_ttm", "dividend_ex_date_upcoming", "dividend_amount_upcoming",
           "dividend_ex_date_recent", "dps_common_stock_prim_issue_fy", "dps_common_stock_prim_issue_yoy_growth_fy",
           "continuous_dividend_payout", "price_earnings_ttm", "price_book_fq", "return_on_equity", "average_volume_30d_calc",
+          "float_shares_percent_current",
         ],
       }),
       signal: AbortSignal.timeout(15000),
     });
     for (const r of (await res.json()).data ?? []) {
-      const [close, sma50, sma200, m1, m3, ytd, hi, lo, yld, payout, nextEx, nextAmount, lastEx, dps, dpsYoy, years, pe, pb, roe, vol30] = r.d;
+      const [close, sma50, sma200, m1, m3, ytd, hi, lo, yld, payout, nextEx, nextAmount, lastEx, dps, dpsYoy, years, pe, pb, roe, vol30, float] = r.d;
       const day = (t: number | null) => (t ? new Date(t * 1000).toISOString().slice(0, 10) : null);
       out.set(r.s.replace(/^BCS:/, "").replace(/_/g, "-"), {
         close, sma50, sma200, m1, m3, ytd, hi, lo,
@@ -185,6 +188,7 @@ async function tradingView(names: string[]): Promise<Map<string, TvRow>> {
         dps: dps ?? null, dpsYoy: dpsYoy != null ? dpsYoy / 100 : null, yearsPaying: years ?? null,
         pe: pe ?? null, pb: pb ?? null, roe: roe != null ? roe / 100 : null,
         traded: vol30 != null && close ? vol30 * close : null,
+        float: float != null ? float / 100 : null,
       });
     }
   } catch {
@@ -449,6 +453,13 @@ say(`- Cash: the money-market fund ${statement.funds[0]?.code ?? ""} yields ${(1
   `, CLP ${clp((cashLike * cashApr) / 52)} a week on today's cash-like balance.`);
 say(`- Risk budget: ${(100 * RISK_PER_POSITION).toFixed(2)}% of the book = CLP ${clp(book * RISK_PER_POSITION)} between entry and stop per position.`);
 say("- Orders are placed by hand in the Itaú app. Itaú does not accept stop orders: every stop is a closing-basis stop the next run decides.");
+const MK4_FLOAT = 0.15;
+const floatNames = [...new Set([...held, ...ledger.map((a) => a.ticker), ...Object.keys(CL_WATCHLIST), ...extraWatch, ...benchRows.map((b) => b.ticker)])];
+say(`- Free float (TradingView, approximate; MK4 asks for ${share(MK4_FLOAT)}, playbook: CAPITAL GAINS TAX): ` +
+  floatNames.map((t) => {
+    const f = tv.get(t)?.float ?? null;
+    return `${t} ${f == null ? "unknown" : share(f)}${f == null ? "" : Math.abs(f - MK4_FLOAT) <= 0.03 ? " (borderline)" : f < MK4_FLOAT ? " (under)" : ""}`;
+  }).join(" · ") + ".");
 say();
 
 say("## ★ Chilean ADD ledger [HIGHEST PRIORITY]");
