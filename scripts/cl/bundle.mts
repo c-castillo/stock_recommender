@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import {
   BENCHMARK, CASH_APR_FALLBACK, CL_BANKS, CL_BOOK_HISTORY, CL_GROUP, CL_HOLDINGS, CL_TELEGRAM_CHATS, CL_TELEGRAM_GROUPS, CL_MACRO, CL_REPORTS,
-  BENCH_MIN_TRADED, BENCH_POOL, CL_RESTRICTED, CL_SECTORS, CL_SECTOR_OF, CL_WATCHLIST, COMMISSION_PC, COMMISSION_VERIFIED, IPSA_MEMBERS, RISK_PER_POSITION, clSectorOf, fromYahoo, yahooSymbol,
+  THIN_TRADED, BENCH_POOL, CL_RESTRICTED, CL_SECTORS, CL_SECTOR_OF, CL_WATCHLIST, COMMISSION_PC, COMMISSION_VERIFIED, IPSA_MEMBERS, RISK_PER_POSITION, clSectorOf, fromYahoo, yahooSymbol,
 } from "@/lib/cl/config";
 import { screenBench, type BenchInput } from "@/lib/cl/bench";
 import { CMF_DIR, CMF_ISSUER, isDividendNotice, latestFiledPeriod, loadCmfIndex, nextDuePeriod, noticeBody } from "@/lib/cl/cmf";
@@ -210,9 +210,12 @@ const unpriced = tickers.filter((t) => !techOf.get(t));
 
 // The bench: IPSA members not held, not restricted, not on the user's watchlist
 // or the ledger (those have their own rows), screened on the technical leg.
-const benchPoolAll = BENCH_POOL.filter((t) => !held.includes(t) && !CL_RESTRICTED[t] && !CL_WATCHLIST[t] && !ledger.some((a) => a.ticker === t));
-const illiquid = benchPoolAll.filter((t) => (tv.get(t)?.traded ?? 0) < BENCH_MIN_TRADED);
-const benchPool = benchPoolAll.filter((t) => !illiquid.includes(t));
+const benchPool = BENCH_POOL.filter((t) => !held.includes(t) && !CL_RESTRICTED[t] && !CL_WATCHLIST[t] && !ledger.some((a) => a.ticker === t));
+// Thin names are screened like the rest and only marked: a limit order can rest for weeks at Itaú.
+const tradedNote = (t: string) => {
+  const v = tv.get(t)?.traded ?? null;
+  return v == null ? "—" : `${clp(v / 1e6, 1)}M${v < THIN_TRADED ? " (thin)" : ""}`;
+};
 const { bench: benchRows, parked: parkedRows } = screenBench(
   benchPool.flatMap((t): BenchInput[] => {
     const r = tv.get(t);
@@ -502,30 +505,30 @@ say("The bench pool is the IPSA plus the rest of the IGPA (lib/cl/config.ts). It
   "more than 20% over it, and near an entry: at the 50-day, within 3% of the 52-week high, or a dip-buy base). It needs no ADD and no " +
   "report. A bench name is a candidate, not a BUY: read its CMF statements (FUNDAMENTAL BUY tests; the income test and DIVIDEND TRAP " +
   "CHECK for a dividend candidate), its Fibonacci and DeMark read (`chart-read.py TICKER.SN`) and the results window, then decide. " +
-  "Restricted names, held names and the user's watchlist are not screened here.");
+  "Restricted names, held names and the user's watchlist are not screened here. Thin names (under " +
+  `CLP ${clp(THIN_TRADED / 1e6, 0)}M a day) are screened too: being thin sets the order's limit and validity (week or month), never the verdict.`);
 say();
 if (!benchRows.length) say("Nothing is near an entry today.");
 else {
-  say("Ticker|Sector|Kind|Close|vs 50-day|vs 200-day|Yield|P/E|ROE|Next results (due)|What it is near");
-  say("---|---|---|---|---|---|---|---|---|---|---");
+  say("Ticker|Sector|Kind|Close|vs 50-day|vs 200-day|Yield|P/E|ROE|Traded a day (CLP)|Next results (due)|What it is near");
+  say("---|---|---|---|---|---|---|---|---|---|---|---");
   for (const b of benchRows) {
     const r = tv.get(b.ticker)!;
     const sec = clSectorOf(b.ticker);
     const cal = loadCmfIndex()[b.ticker]?.calendar;
     const nd = cal ? nextDuePeriod(cal, TODAY) : null;
     const days = nd ? Math.round((Date.parse(nd.due) - Date.parse(TODAY)) / 86_400_000) : null;
-    say(`${b.ticker}|${sec ? CL_SECTORS[sec].label : "?"}|${b.kind}|${clp(r.close, 2)}|${pc(b.over50)}|${pc(b.over200)}|${r.yieldPc != null ? share(r.yieldPc) : "—"}|${clp(r.pe, 1)}|${r.roe != null ? share(r.roe) : "—"}|${nd ? `${nd.due}${days != null && days <= 10 ? " ⚠ no order" : ""}` : "not synced"}|${b.note}`);
+    say(`${b.ticker}|${sec ? CL_SECTORS[sec].label : "?"}|${b.kind}|${clp(r.close, 2)}|${pc(b.over50)}|${pc(b.over200)}|${r.yieldPc != null ? share(r.yieldPc) : "—"}|${clp(r.pe, 1)}|${r.roe != null ? share(r.roe) : "—"}|${tradedNote(b.ticker)}|${nd ? `${nd.due}${days != null && days <= 10 ? " ⚠ no order" : ""}` : "not synced"}|${b.note}`);
   }
 }
 say();
 if (benchRows.length < benchPool.length) {
   say(`Parked (${parkedRows.length}, each with what brings it back; re-read in full on the WEEKLY report, one line each on a DAILY):`);
   say();
-  for (const p of parkedRows) say(`- ${p.ticker}: ${p.note}`);
+  for (const p of parkedRows) say(`- ${p.ticker}${(tv.get(p.ticker)?.traded ?? 0) < THIN_TRADED ? " (thin)" : ""}: ${p.note}`);
   const unscreened = benchPool.filter((t) => !benchRows.some((b) => b.ticker === t) && !parkedRows.some((q) => q.ticker === t));
   if (unscreened.length) say(`- Not screened (no TradingView level): ${unscreened.join(", ")}.`);
 }
-if (illiquid.length) say(`Not screened, trading under CLP ${clp(BENCH_MIN_TRADED / 1e6, 0)}M a day: ${illiquid.join(", ")}.`);
 say();
 
 // ── The corpus ───────────────────────────────────────────────────────────────

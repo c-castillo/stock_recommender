@@ -32,6 +32,8 @@ interface ClOrder {
   limitPrice?: number | null;
   amountCLP?: number | null;
   mustFill?: boolean;
+  /** How long it rests at Itaú; a day when missing. */
+  validity?: "day" | "week" | "month" | null;
   stopLevel?: number | null;
   condition?: string | null;
   waitsFor?: string | null;
@@ -69,7 +71,7 @@ const orderCards = orders
       ? `CLP ${n(o.amountCLP)}`
       : `${n(o.qty)} sh <span class="x">×</span> CLP ${n(o.limitPrice, 2)} <span class="x">=</span> CLP ${n((o.qty ?? 0) * (o.limitPrice ?? 0))}`;
     const rows = [
-      fund ? ["Fund", o.ticker] : ["Type", `limit, day${o.mustFill ? " — must fill" : ""}`],
+      fund ? ["Fund", o.ticker] : ["Type", `limit, ${{ day: "day", week: "good for a week", month: "good for a month" }[o.validity ?? "day"]}${o.mustFill ? " — must fill" : ""}`],
       o.stopLevel != null ? ["Stop", `closing basis: sell if it closes under CLP ${n(o.stopLevel, 2)}`] : null,
       o.condition ? ["Condition", o.condition] : null,
       o.waitsFor ? ["After", o.waitsFor] : null,

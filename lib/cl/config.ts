@@ -178,7 +178,7 @@ export const CL_SECTOR_OF: Record<string, ClSectorId> = {
   HABITAT: "pension-funds", PROVIDA: "pension-funds", CUPRUM: "pension-funds", PLANVITAL: "pension-funds",
   CENCOSUD: "retail", FALABELLA: "retail", RIPLEY: "retail", SMU: "retail", FORUS: "retail",
   PARAUCO: "malls", MALLPLAZA: "malls", CENCOMALLS: "malls",
-  "ANDINA-B": "beverages", CCU: "beverages", CONCHATORO: "beverages",
+  "ANDINA-B": "beverages", "EMBONOR-B": "beverages", CCU: "beverages", CONCHATORO: "beverages",
   ZOFRI: "free-zone",
   COPEC: "conglomerates", QUINENCO: "conglomerates",
   CMPC: "forestry",
@@ -391,20 +391,22 @@ export const IPSA_MEMBERS = [
 /** The rest of the IGPA the bench screens beyond the IPSA: Chilean common
  *  stocks outside the IPSA (TradingView's Chile scanner, 2026-11-14), kept by
  *  hand like the IPSA list. They are not in the breadth count or the RRG; the
- *  bundle drops any that trades under BENCH_MIN_TRADED a day, and a name with
+ *  bundle marks any that trades under THIN_TRADED a day, and a name with
  *  no CMF id (lib/cl/cmf.ts) cannot pass the fundamental leg until its RUT is
  *  added there. The hyphen replaces TradingView's underscore. */
 export const IGPA_EXTRA = [
   "SK", "BICE", "ANTARCHILE", "SMSAAM", "NUAM", "MINERA", "ENAEX", "MOLYMET", "BESALCO", "CAMANCHACA",
   "SALMOCAM", "EISA", "MULTI-X", "INDISA", "LAS-CONDES", "PAZ", "TRICOT", "FORUS", "ALMENDRAL",
   "MOLLER", "SOCOVESA", "EDELMAG", "HITES", "WATTS", "SCHWAGER", "SIEMEL", "ABC", "BANVIDA",
+  "EMBONOR-B", "OXIQUIM",
 ];
 
 /** The bench's pool: the IPSA plus the rest of the IGPA. */
 export const BENCH_POOL = [...IPSA_MEMBERS, ...IGPA_EXTRA];
 
-/** A bench name must trade at least this many CLP a day (30-day average volume × close): orders here are CLP 1–5M. */
-export const BENCH_MIN_TRADED = 20_000_000;
+/** Under this many CLP a day (30-day average volume × close) a name is marked thin. It is a mark, never a filter
+ *  (the user's rule, 2026-12-23): Itaú takes limit orders that rest for a week or a month. */
+export const THIN_TRADED = 20_000_000;
 
 export const CL_BANKS = ["CHILE", "BSANTANDER", "BCI", "ITAUCL"];
 

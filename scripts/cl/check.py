@@ -14,6 +14,7 @@ Reads `.whatsapp/cl/reports/TODAY.json` (recommendations) and
 - no BUY that loses more than the risk budget at its stop;
 - no BUY or SELL within 10 days of the name's CMF results due date until
   they are filed (NO TRADE AHEAD OF RESULTS);
+- a week or month order is not a must-fill and expires before that window;
 - the orders file agrees with the order rows, and a must-fill sale is
   priced under the last close.
 
@@ -93,6 +94,36 @@ def ahead_of_results(day, sized, held, prices):
                     print(f"      note: SELL {t} ahead of results {due} allowed: {last:,.2f} is past the 10% loss cap from cost {cost:,.2f}")
                     continue
                 problems.append(f"{side} {t}: {period} statements due {due}, not filed; hold until they are")
+    return problems
+
+
+RESTS = {"day": 0, "week": 7, "month": 31}
+
+
+def resting_orders(day, orders, index):
+    """An order that rests for a week or a month must expire before the 10-day
+    window ahead of the name's next unfiled results opens."""
+    today = date.fromisoformat(day)
+    problems = []
+    for o in orders:
+        t, validity = o.get("ticker"), o.get("validity") or "day"
+        if validity not in RESTS:
+            problems.append(f"{t}: validity {validity!r}, not day, week or month")
+            continue
+        if validity == "day":
+            continue
+        if o.get("mustFill"):
+            problems.append(f"{t}: a must-fill order is a day order, not {validity}")
+        entry = index.get(t) or {}
+        if not entry.get("calendar"):
+            print(f"      note: {t} has no CMF calendar; the {validity} order is unchecked against its results")
+        filed = (entry.get("report") or {}).get("period") or ""
+        expires = today + timedelta(days=RESTS[validity])
+        for year, months in (entry.get("calendar") or {}).items():
+            for month, due in months.items():
+                due = date.fromisoformat(due)
+                if f"{year}-{month}" > filed and today <= due and expires >= due - timedelta(days=10):
+                    problems.append(f"{t}: a {validity} order rests to {expires}, inside the 10 days before its results ({due})")
     return problems
 
 
@@ -177,6 +208,10 @@ def main():
     check("risk budget on every BUY", risk)
 
     check("no order ahead of results", ahead_of_results(day, sized, held, prices))
+
+    index_path = os.path.join(CL, "cmf", "index.json")
+    index = json.load(open(index_path)) if os.path.exists(index_path) else {}
+    check("resting orders expire before results", resting_orders(day, orders or [], index))
 
     agree = []
     if orders is None:

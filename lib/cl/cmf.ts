@@ -59,7 +59,7 @@ export const CMF_ISSUER: Record<string, { rut: string; bank?: true; afp?: true }
   EDELMAG: { rut: "88221200" }, TRICOT: { rut: "76266594" }, BANVIDA: { rut: "96882560" },
   "SQM-A": { rut: "93007000" }, "SQM-B": { rut: "93007000" },
   VAPORES: { rut: "90160000" },
-  ZOFRI: { rut: "70285500" },
+  ZOFRI: { rut: "70285500" }, OXIQUIM: { rut: "80326500" },
   HABITAT: { rut: "98000100", afp: true }, PROVIDA: { rut: "76265736", afp: true },
   CUPRUM: { rut: "76240079", afp: true }, PLANVITAL: { rut: "98001200", afp: true },
   CHILE: { rut: "97004000", bank: true }, BCI: { rut: "97006000", bank: true },

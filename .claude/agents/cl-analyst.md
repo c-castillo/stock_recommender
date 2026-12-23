@@ -116,7 +116,8 @@ US ADD ledger: they are the US book's. Everything you need is here:
    order they should be placed. Each: `ticker`, `side` (buy|sell), `qty`
    (whole shares), `limitPrice` (CLP number), `amountCLP` (null),
    `mustFill`, `stopLevel` (for a buy: the closing-basis stop; null
-   otherwise), `condition`, `waitsFor`, `why`. Sales first, then the buys.
+   otherwise), `condition`, `waitsFor`, `why`,
+   `validity` ("day", "week" or "month"; playbook: ORDERS AND PRICES). Sales first, then the buys.
    **No fund redemption, ever:** Itaú redeems CFMITASEM1 on its own to pay a
    buy, and the user cannot place or time one; write "paid from the fund"
    instead. An empty list when the report asks for nothing.
